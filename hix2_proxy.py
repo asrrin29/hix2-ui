@@ -1,0 +1,308 @@
+"""Serve the hix2 web interface and relay its OpenAI-compatible API.
+
+The browser uses same-origin /api routes. This avoids CORS differences between
+hix2 deployments and keeps credentials and connection settings in one place.
+"""
+from __future__ import annotations
+
+import argparse
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any
+from urllib import error, parse, request
+
+STATIC_ROOT = Path(__file__).resolve().parent / "web"
+DEFAULT_HIX2_URL = "http://127.0.0.1:8128/v1"
+MAX_BODY_BYTES = 8 * 1024 * 1024
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+}
+
+
+class UpstreamError(Exception):
+    """An hix2 request could not be completed."""
+
+
+def normalize_base_url(value: str) -> str:
+    """Return an API base URL without a trailing slash."""
+    value = value.strip().rstrip("/")
+    parsed = parse.urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("The hix2 address must be an absolute HTTP or HTTPS URL.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("The hix2 address cannot contain a query or fragment.")
+    return value
+
+
+def parse_metrics(text: str) -> dict[str, float]:
+    """Parse Prometheus samples, ignoring comments and malformed lines.
+
+    Labelled series are retained under their complete metric and label name.
+    Repeated samples for one series use the latest value, matching a scrape's
+    last observation rather than silently summing gauges.
+    """
+    metrics: dict[str, float] = {}
+    sample = re.compile(
+        r"^([a-zA-Z_:][a-zA-Z0-9_:]*(?:\{[^}]*\})?)\s+"
+        r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[-+]?Inf|NaN)$"
+    )
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        match = sample.match(line.strip())
+        if not match:
+            continue
+        try:
+            metrics[match.group(1)] = float(match.group(2))
+        except ValueError:
+            continue
+    return metrics
+
+
+def relay_response(
+    base_url: str,
+    path: str,
+    *,
+    body: bytes = b"",
+    api_key: str = "",
+    timeout: float = 120.0,
+) -> tuple[int, str, bytes]:
+    """Relay one API request and return status, content type, and body.
+
+    Non-streaming responses are read completely. Streaming responses are read
+    by the caller through ``relay_stream`` so text reaches the browser as it is
+    generated.
+    """
+    if path == "/chat":
+        upstream_path = "/v1/chat/completions"
+    else:
+        upstream_path = path
+    if upstream_path == "/metrics":
+        parsed = parse.urlsplit(base_url)
+        url = parse.urlunsplit((parsed.scheme, parsed.netloc, "/metrics", "", ""))
+    else:
+        url = f"{base_url}{upstream_path}"
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = request.Request(url, data=body or None, headers=headers, method="POST" if body else "GET")
+    try:
+        with request.urlopen(req, timeout=timeout) as response:
+            content_type = response.headers.get_content_type()
+            return response.status, content_type, response.read()
+    except error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            detail = None
+        if isinstance(detail, dict):
+            message = detail.get("error", detail.get("detail", detail))
+            if isinstance(message, dict):
+                message = message.get("message", message)
+        else:
+            message = detail
+        if not isinstance(message, str) or not message:
+            message = f"hix2 returned HTTP {exc.code}."
+        return exc.code, "application/json", json.dumps({"error": message}).encode()
+    except (error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        message = f"Cannot reach hix2 at {base_url}. Start hix2 or check the address. ({reason})"
+        return 502, "application/json", json.dumps({"error": message}).encode()
+
+
+def relay_stream(
+    base_url: str,
+    body: dict[str, Any],
+    *,
+    api_key: str = "",
+    timeout: float = 120.0,
+) -> Iterator[bytes]:
+    """Yield hix2 SSE events as they arrive, including partial network chunks."""
+    url = f"{base_url}/chat/completions"
+    headers = {
+        "Accept": "text/event-stream",
+        "Content-Type": "application/json",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    payload = json.dumps(body).encode("utf-8")
+    req = request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with request.urlopen(req, timeout=timeout) as response:
+            while chunk := response.read(1):
+                yield chunk
+    except error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            detail = None
+        message = detail.get("error", detail.get("detail", str(exc))) if isinstance(detail, dict) else str(exc)
+        event = {"error": message if isinstance(message, str) else str(message)}
+        yield f"data: {json.dumps(event)}\n\n".encode()
+    except (error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        event = {"error": f"Cannot reach hix2 at {base_url}. ({reason})"}
+        yield f"data: {json.dumps(event)}\n\n".encode()
+
+
+class UIRequestHandler(BaseHTTPRequestHandler):
+    """Serve static files and relay API calls for one UI server."""
+
+    server_version = "Hix2UI/1.0"
+    base_url = DEFAULT_HIX2_URL
+    api_key = ""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        if os.environ.get("HIX2_UI_QUIET") != "1":
+            super().log_message(format, *args)
+
+    def send_bytes(self, status: int, content_type: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_json(self, status: int, value: Any) -> None:
+        self.send_bytes(status, "application/json", json.dumps(value).encode())
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_GET(self) -> None:
+        path = parse.urlsplit(self.path).path
+        if path == "/api/models":
+            status, content_type, body = relay_response(
+                self.base_url, "/models", api_key=self.api_key
+            )
+            self.send_bytes(status, content_type, body)
+            return
+        if path == "/api/metrics":
+            status, content_type, body = relay_response(
+                self.base_url, "/metrics", api_key=self.api_key
+            )
+            if status != 200:
+                self.send_bytes(status, content_type, body)
+                return
+            metrics = parse_metrics(body.decode("utf-8", errors="replace"))
+            self.send_json(200, metrics)
+            return
+        if path.startswith("/api/"):
+            self.send_json(404, {"error": "Unknown UI API route."})
+            return
+        self.serve_static(path)
+
+    def do_POST(self) -> None:
+        path = parse.urlsplit(self.path).path
+        if path not in {"/api/chat", "/api/chat-nonstream", "/api/config"}:
+            self.send_json(404, {"error": "Unknown UI API route."})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self.send_json(413, {"error": "The chat request is empty or too large."})
+            return
+        body_bytes = self.rfile.read(length)
+        try:
+            body = json.loads(body_bytes)
+        except ValueError:
+            self.send_json(400, {"error": "The chat request must be valid JSON."})
+            return
+        if path == "/api/config":
+            if not isinstance(body, dict) or not isinstance(body.get("endpoint"), str):
+                self.send_json(400, {"error": "A hix2 endpoint is required."})
+                return
+            try:
+                endpoint = normalize_base_url(body["endpoint"])
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            type(self).base_url = endpoint
+            type(self).api_key = body.get("apiKey", "")
+            self.send_json(200, {"endpoint": endpoint, "apiKey": type(self).api_key})
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
+            self.send_json(400, {"error": "The chat request requires a messages array."})
+            return
+        if not body.get("model"):
+            self.send_json(400, {"error": "Select a model before sending the message."})
+            return
+        if path == "/api/chat-nonstream":
+            body["stream"] = False
+            status, content_type, response_body = relay_response(
+                self.base_url, "/chat", body=json.dumps(body).encode(), api_key=self.api_key
+            )
+            self.send_bytes(status, content_type, response_body)
+            return
+
+        body["stream"] = True
+        body.setdefault("stream_options", {})["include_usage"] = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        for chunk in relay_stream(self.base_url, body, api_key=self.api_key):
+            self.wfile.write(chunk)
+            self.wfile.flush()
+
+    def serve_static(self, path: str) -> None:
+        relative = "index.html" if path in {"", "/"} else path.lstrip("/")
+        candidate = (STATIC_ROOT / relative).resolve()
+        try:
+            candidate.relative_to(STATIC_ROOT.resolve())
+        except ValueError:
+            self.send_json(404, {"error": "Not found."})
+            return
+        if not candidate.is_file():
+            self.send_json(404, {"error": "Not found."})
+            return
+        content_type = CONTENT_TYPES.get(candidate.suffix, "application/octet-stream")
+        self.send_bytes(200, content_type, candidate.read_bytes())
+
+
+def make_server(host: str, port: int, base_url: str, api_key: str) -> ThreadingHTTPServer:
+    """Create a UI server with an explicit upstream configuration."""
+    handler = type("ConfiguredUIRequestHandler", (UIRequestHandler,), {})
+    handler.base_url = normalize_base_url(base_url)
+    handler.api_key = api_key
+    server = ThreadingHTTPServer((host, port), handler)
+    server.daemon_threads = True
+    return server
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Serve the hix2 browser interface.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8081)
+    parser.add_argument("--hix2-url", default=os.environ.get("HIX2_URL", DEFAULT_HIX2_URL))
+    parser.add_argument("--api-key", default=os.environ.get("HIX2_API_KEY", ""))
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    server = make_server(args.host, args.port, args.hix2_url, args.api_key)
+    print(f"hix2 UI: http://{args.host}:{args.port}")
+    print(f"hix2 API: {normalize_base_url(args.hix2_url)}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
