@@ -1,4 +1,4 @@
-import {html, render, useEffect, useState} from "./maya/preact.js";
+import {html, render, useEffect, useRef, useState} from "./maya/preact.js";
 import {onCodeClick, streamingMarkdown} from "./maya/md.js";
 import {extractDelta, formatNumber, readEventStream} from "./protocol.js";
 
@@ -8,7 +8,7 @@ const defaultState = () => ({
   chats: [],
   activeChat: null,
   model: "",
-  endpoint: "http://127.0.0.1:8128/v1",
+  endpoint: "http://127.0.0.1:8000/v1",
   apiKey: "",
 });
 
@@ -57,7 +57,7 @@ function Chat({state, dispatch}) {
     }
   }
 
-  return html`
+  return html`<section class="chat-panel" aria-label="Conversation">
     <header class="chat-header">
       <div><p class="eyebrow">Active model</p><h1>${state.model || "Waiting for hix2"}</h1></div>
       <label class="model-picker"><span class="sr-only">Model</span>
@@ -75,7 +75,7 @@ function Chat({state, dispatch}) {
           <div class="prompt-suggestions">
             ${["Explain how speculative decoding works in simple terms.", "Write a short Python function that reverses a string.", "Give me three questions to test this model."].map((prompt) => html`<button type="button" data-prompt=${prompt} onClick=${() => { $("prompt").value = prompt; $("prompt").focus(); }}>${prompt}</button>`)}
           </div>
-        </div>` : messages.map((message, index) => html`<${Message} key=${index} message=${message}/>) }
+        </div>` : messages.map((message, index) => html`<${Message} key=${index} message=${message}/>`) }
     </div>
     <form id="composer" class="composer" onSubmit=${send}>
       <label for="prompt" class="sr-only">Message</label>
@@ -84,7 +84,7 @@ function Chat({state, dispatch}) {
         <span id="composer-hint">Enter to send · Shift+Enter for a new line</span>
         <button id="send-button" class="send-button" type="submit" aria-label="Send message" disabled=${!state.model || busy}>↑</button>
       </div>
-    </form>`;
+    </form></section>`;
 }
 
 function Telemetry({metrics, online}) {
@@ -96,25 +96,32 @@ function Telemetry({metrics, online}) {
   const prefixComputed = metrics["hix2_prefill_tokens_computed_total"];
   const prefixTotal = (prefixSaved || 0) + (prefixComputed || 0);
   const prefixRate = prefixTotal ? prefixSaved / prefixTotal : null;
-  const draft = metrics["hix2_spec_accept_rate"];
+  const proposed = metrics["hix2_spec_proposed_total"];
+  const accepted = metrics["hix2_spec_accepted_total"];
+  const draft = proposed ? accepted / proposed : null;
   const temperatures = Object.entries(metrics)
     .filter(([name]) => name.startsWith("hix2_gpu_temp_celsius{"))
     .map(([, value]) => value);
-  const setText = (id, value) => { $(id).textContent = value; };
-  setText("metric-active", formatNumber(active));
-  setText("metric-waiting", formatNumber(waiting));
-  setText("metric-kv", kvTotal ? formatNumber((1 - (kvFree || 0) / kvTotal) * 100) + "%" : "—");
-  setText("metric-kv-detail", kvTotal ? `${formatNumber(kvFree)} free / ${formatNumber(kvTotal)} blocks` : "blocks free / total");
-  setText("metric-prefix", prefixRate == null ? "—" : formatNumber(prefixRate * 100, 1) + "%");
-  setText("metric-draft", draft == null ? "—" : formatNumber(draft * 100, 1) + "%");
-  setText("metric-temperature", temperatures.length ? `${formatNumber(Math.max(...temperatures), 1)} °C` : "—");
-  setText("metric-tp", formatNumber(metrics["hix2_tp_world_size"]));
-  setText("metric-steps", formatNumber(metrics["hix2_decode_steps_total"]));
-  setText("metric-completed", formatNumber(metrics["hix2_requests_completed_total"]));
-  setText("metric-tokens-step", formatNumber(metrics["hix2_spec_tokens_per_step"], 2));
-  $("monitor-state").textContent = online ? "Live" : "Waiting";
-  $("monitor-state").classList.toggle("is-live", online);
-  $("monitor-note").textContent = online ? "Metrics refresh every two seconds." : "Metrics update when hix2 is available.";
+  useEffect(() => {
+    const setText = (id, value) => { const element = $(id); if (element) element.textContent = value; };
+    setText("metric-active", formatNumber(active));
+    setText("metric-waiting", formatNumber(waiting));
+    setText("metric-kv", kvTotal ? formatNumber((1 - (kvFree || 0) / kvTotal) * 100) + "%" : "—");
+    setText("metric-kv-detail", kvTotal ? `${formatNumber(kvFree)} free / ${formatNumber(kvTotal)} blocks` : "blocks free / total");
+    setText("metric-prefix", prefixRate == null ? "—" : formatNumber(prefixRate * 100, 1) + "%");
+    setText("metric-draft", draft == null ? "—" : formatNumber(draft * 100, 1) + "%");
+    setText("metric-temperature", temperatures.length ? `${formatNumber(Math.max(...temperatures), 1)} °C` : "—");
+    setText("metric-tp", formatNumber(metrics["hix2_tp_world_size"]));
+    setText("metric-steps", formatNumber(metrics["hix2_decode_steps_total"]));
+    setText("metric-completed", formatNumber(metrics["hix2_requests_completed_total"]));
+    const steps = metrics["hix2_decode_steps_total"];
+    const tokensPerStep = steps ? (metrics["hix2_spec_accepted_total"] || 0) / steps : null;
+    setText("metric-tokens-step", formatNumber(tokensPerStep, 2));
+    const monitorState = $("monitor-state");
+    monitorState.textContent = online ? "Live" : "Waiting";
+    monitorState.classList.toggle("is-live", online);
+    $("monitor-note").textContent = online ? "Metrics refresh every two seconds." : "Metrics update when hix2 is available.";
+  }, [metrics, online]);
   return null;
 }
 
@@ -133,8 +140,8 @@ function App() {
   const [state, setState] = useState(loadState());
   const [metrics, setMetrics] = useState({});
   const [online, setOnline] = useState(false);
-  const abortRef = useState(null);
-  const stateRef = useState(state);
+  const abortRef = useRef(null);
+  const stateRef = useRef(state);
   stateRef.current = state;
   if (!state.models) state.models = [];
 
@@ -219,6 +226,14 @@ function App() {
         body: JSON.stringify({model: current.model, messages: history, stream: true, max_tokens: 512}),
         signal: controller.signal,
       });
+      if (!response.ok) {
+        let message = `hix2 returned HTTP ${response.status}.`;
+        try {
+          const body = await response.json();
+          message = body.error || body.detail?.message || message;
+        } catch { /* Keep the HTTP status when the response is not JSON. */ }
+        throw new Error(message);
+      }
       await readEventStream(response, (chunk) => {
         const delta = extractDelta(chunk);
         setState((previous) => ({
@@ -235,8 +250,27 @@ function App() {
           } : item),
         }));
       });
+      setState((previous) => ({
+        ...previous,
+        chats: previous.chats.map((item) => item.id === chat.id ? {
+          ...item,
+          messages: item.messages.map((message) => message.id === assistantMessage.id ? {
+            ...message,
+            streaming: false,
+          } : message),
+        } : item),
+      }));
     } catch (error) {
-      if (error.name === "AbortError") return;
+      if (error.name === "AbortError") {
+        setState((previous) => ({
+          ...previous,
+          chats: previous.chats.map((item) => item.id === chat.id ? {
+            ...item,
+            messages: item.messages.map((message) => message.id === assistantMessage.id ? {...message, streaming: false} : message),
+          } : item),
+        }));
+        return;
+      }
       setState((previous) => ({
         ...previous,
         chats: previous.chats.map((item) => item.id === chat.id ? {
@@ -247,21 +281,25 @@ function App() {
     }
   }
 
-  function settings(event) {
+  async function settings(event) {
     event.preventDefault();
-    fetch("/api/config", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({endpoint, apiKey}),
-    }).then(async (response) => {
+    const endpoint = $("hix2-url").value;
+    const apiKey = $("api-key").value;
+    try {
+      const response = await fetch("/api/config", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({endpoint, apiKey}),
+      });
       if (!response.ok) throw new Error((await response.json()).error);
       setState((previous) => ({...previous, endpoint, apiKey}));
-    }).catch((error) => { $("settings-note").textContent = error.message; });
-    $("settings-dialog").close();
-    $("settings-note").textContent = "Reconnecting to the new hix2 address…";
+      $("settings-dialog").close();
+    } catch (error) {
+      $("settings-note").textContent = error.message;
+    }
   }
 
-  return html`
+  return html`<div class="app-shell">
     <header class="topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true">H</span><div><strong>hix2</strong><span>inference console</span></div></div>
       <div class="connection"><span id="status-dot" class="status-dot"></span><span id="connection-label">Connecting to hix2</span></div>
@@ -269,7 +307,7 @@ function App() {
     </header>
     <main class="workspace">
       <${History} state=${state} dispatch=${dispatch}/>
-      <section class="chat-panel" aria-label="Conversation"><${Chat} state=${state} dispatch=${dispatch}/></section>
+      <${Chat} state=${state} dispatch=${dispatch}/>
       <aside class="telemetry-panel" aria-label="Inference monitor">
         <div class="panel-heading"><div><p class="eyebrow">Live monitor</p><h2>Inference</h2></div><span id="monitor-state" class="monitor-state">Waiting</span></div>
         <div class="telemetry-grid">
@@ -285,14 +323,15 @@ function App() {
     <dialog id="settings-dialog" class="settings-dialog">
       <form id="settings-form" onSubmit=${settings}>
         <div class="settings-heading"><div><p class="eyebrow">Backend</p><h2>Connection</h2></div><button id="close-settings" class="icon-button" type="button" aria-label="Close settings" onClick=${() => $("settings-dialog").close()}>×</button></div>
-        <p class="settings-copy">The UI server relays requests to hix2. Change the address here and restart the server to apply it.</p>
-        <label for="hix2-url">hix2 API address</label><input id="hix2-url" name="hix2-url" type="url" required>
-        <label for="api-key">API key <span>optional</span></label><input id="api-key" name="api-key" type="password" autocomplete="off" placeholder="Not required by default">
+        <p class="settings-copy">The UI server relays requests to hix2. Apply a new address to reconnect without restarting the server.</p>
+        <label for="hix2-url">hix2 API address</label><input id="hix2-url" name="hix2-url" type="url" required/>
+        <label for="api-key">API key <span>optional</span></label><input id="api-key" name="api-key" type="password" autocomplete="off" placeholder="Not required by default"/>
         <div class="settings-actions"><button id="apply-settings" class="button" type="submit">Apply and reconnect</button></div>
-        <p id="settings-note" class="settings-note">Settings are kept for this browser session.</p>
+        <p id="settings-note" class="settings-note">Settings are saved in this browser.</p>
       </form>
-    </dialog>`;
+    </dialog>
+  </div>`;
 }
 
 render(html`<${App}/>`, $("app"));
-$("messages").addEventListener("click", onCodeClick);
+setTimeout(() => $("messages")?.addEventListener("click", onCodeClick), 0);

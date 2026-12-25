@@ -1,16 +1,28 @@
 // Project Maya dialog adapter retained under the MIT license in LICENSE.maya-mit.
 import {useState} from "./preact.js";
 
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = text;
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand("copy");
+    input.remove();
+  }
+}
+
 let dialogNode = null;
 export function openDialog({title, node, wide = false}) {
-  dialogNode = node;
-  renderDialog(title, wide);
+  renderDialog(title, node, wide);
 }
 export function closeDialog() {
   dialogNode?.remove();
   dialogNode = null;
 }
-function renderDialog(title, wide) {
+function renderDialog(title, node, wide) {
   closeDialog();
   const backdrop = document.createElement("div");
   backdrop.className = `dialog-backdrop${wide ? " dialog-backdrop--wide" : ""}`;
@@ -24,7 +36,7 @@ function renderDialog(title, wide) {
   close.type = "button";
   close.textContent = "Close";
   close.addEventListener("click", closeDialog);
-  panel.append(heading, close, dialogNode);
+  panel.append(heading, close, node);
   backdrop.append(panel);
   backdrop.addEventListener("click", (event) => { if (event.target === backdrop) closeDialog(); });
   document.body.append(backdrop);

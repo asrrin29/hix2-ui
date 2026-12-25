@@ -16,7 +16,7 @@ from typing import Any
 from urllib import error, parse, request
 
 STATIC_ROOT = Path(__file__).resolve().parent / "web"
-DEFAULT_HIX2_URL = "http://127.0.0.1:8128/v1"
+DEFAULT_HIX2_URL = "http://127.0.0.1:8000/v1"
 MAX_BODY_BYTES = 8 * 1024 * 1024
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -24,6 +24,7 @@ CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".woff2": "font/woff2",
 }
 
 
@@ -82,7 +83,7 @@ def relay_response(
     generated.
     """
     if path == "/chat":
-        upstream_path = "/v1/chat/completions"
+        upstream_path = "/chat/completions"
     else:
         upstream_path = path
     if upstream_path == "/metrics":
