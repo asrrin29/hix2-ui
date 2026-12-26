@@ -129,6 +129,24 @@ function VramGraph({metrics}) {
   </div>`;
 }
 
+function EnginePanel({engine, busy, onLoad, onUnload}) {
+  const statusLabels = {stopped: "Stopped", starting: "Starting", running: "Running", stopping: "Stopping", error: "Error"};
+  return html`<section class="engine-panel" aria-labelledby="engine-heading">
+    <div class="engine-heading-row">
+      <div><p class="eyebrow">Process control</p><h2 id="engine-heading">Engine</h2></div>
+      <span id="engine-status" class=${`engine-status status-${engine.status}`}>${statusLabels[engine.status] || engine.status}</span>
+    </div>
+    <p id="engine-model" class="engine-model">${engine.model || "No managed model started"}</p>
+    <div class="engine-actions">
+      ${engine.models.map((model) => html`<button id=${`engine-load-${model.id}`} class="button engine-load" type="button" disabled=${busy || engine.status === "starting" || engine.status === "stopping"} onClick=${() => onLoad(model.id)}>${engine.active === model.id && ["starting", "running"].includes(engine.status) ? "Active" : "Start"} ${model.name}</button>`)}
+      <button id="engine-unload" class="button button-quiet" type="button" disabled=${busy || engine.status === "stopped"} onClick=${onUnload}>Stop engine</button>
+    </div>
+    ${!engine.models.length ? html`<p class="engine-empty">No model JSON configurations were found. Start the UI with --model-config FILE.json or --model-directory DIRECTORY.</p>` : null}
+    ${engine.errors.map((item) => html`<p class="engine-error">${item.file}: ${item.error}</p>`)}
+    <p id="engine-error" class="engine-error" role="status">${engine.error || ""}</p>
+  </section>`;
+}
+
 function InferenceMonitor({telemetry}) {
   return html`<aside class="telemetry-panel" aria-label="Inference monitor">
     <div class="panel-heading"><div><p class="eyebrow">Live monitor</p><h2>Inference</h2></div><span id="monitor-state" class="monitor-state">Waiting</span></div>
@@ -174,6 +192,8 @@ function App() {
   const [state, setState] = useState(loadState());
   const [activeTab, setActiveTab] = useState("inference");
   const [telemetry, setTelemetry] = useState({metrics: {}, profile: null, rates: {}, online: false});
+  const [engine, setEngine] = useState({managed: false, status: "stopped", models: [], errors: [], error: ""});
+  const [engineBusy, setEngineBusy] = useState(false);
   const previousMetricsRef = useRef(null);
   const previousMetricsAtRef = useRef(null);
   const requestRatesRef = useRef(null);
@@ -238,7 +258,41 @@ function App() {
     return () => { active = false; clearInterval(timer); };
   }, [state.endpoint, state.apiKey, state.model]);
 
+  useEffect(() => {
+    let active = true;
+    async function refreshEngine() {
+      try {
+        const response = await fetch("/api/engine", {cache: "no-store"});
+        if (!response.ok || !active) return;
+        const data = await response.json();
+        if (active) setEngine({managed: data.managed !== false, ...data});
+      } catch { /* Keep the last known engine state during a temporary failure. */ }
+    }
+    refreshEngine();
+    const timer = setInterval(refreshEngine, 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function engineAction(action, modelId = "") {
+    if (engineBusy) return;
+    setEngineBusy(true);
+    try {
+      const response = await fetch(`/api/engine/${action}`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(action === "load" ? {modelId} : {}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Engine request failed with HTTP ${response.status}.`);
+      setEngine({managed: true, ...data});
+    } catch (error) {
+      setEngine((previous) => ({...previous, error: error.message}));
+    } finally {
+      setEngineBusy(false);
+    }
+  }
 
   function dispatch(action) {
     if (action.type === "model") {
@@ -399,6 +453,12 @@ function App() {
     </nav>
     <main class="workspace">
       <section id="inference-panel" class="tab-panel inference-panel" role="tabpanel" aria-labelledby="inference-tab" hidden=${activeTab !== "inference"}>
+        <${EnginePanel}
+          engine=${engine}
+          busy=${engineBusy}
+          onLoad=${(modelId) => engineAction("load", modelId)}
+          onUnload=${() => engineAction("unload")}
+        />
         <${InferenceMonitor} telemetry=${telemetry}/>
       </section>
       <div id="chat-panel" class="tab-panel chat-workspace" role="tabpanel" aria-labelledby="chat-tab" hidden=${activeTab !== "chat"}>

@@ -45,6 +45,33 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
       requests: [{active: false, uncached_tokens: 60, output_tokens: 20, prefill_ms: 2000, decode_ms: 1000}],
     }),
   }));
+  let engineStatus = "stopped";
+  await page.route("**/api/engine**", async (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      if (route.request().url().endsWith("/load")) engineStatus = "running";
+      else engineStatus = "stopped";
+      await route.fulfill({contentType: "application/json", body: JSON.stringify({
+        managed: true,
+        status: engineStatus,
+        active: engineStatus === "running" ? body.modelId : null,
+        model: engineStatus === "running" ? body.modelId : null,
+        error: "",
+        models: [{id: "demo", name: "Demo model"}],
+        errors: [],
+      })});
+      return;
+    }
+    await route.fulfill({contentType: "application/json", body: JSON.stringify({
+      managed: true,
+      status: engineStatus,
+      active: engineStatus === "running" ? "demo" : null,
+      model: engineStatus === "running" ? "Demo model" : null,
+      error: "",
+      models: [{id: "demo", name: "Demo model"}],
+      errors: [],
+    })});
+  });
   await page.route("**/api/chat", (route) => route.fulfill({
     contentType: "text/event-stream",
     body: 'data: {"choices":[{"delta":{"content":"Hello world"}}]}\n\ndata: [DONE]\n\n',
@@ -56,6 +83,12 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
   assert.match(await page.locator("#monitor-note").innerText(), /Profile data is available/);
   assert.equal(await page.locator("#inference-panel").isVisible(), true);
   assert.equal(await page.locator("#chat-panel").isVisible(), false);
+  assert.match(await page.locator("#engine-status").innerText(), /stopped/i);
+  await page.locator("#engine-load-demo").click();
+  await page.waitForFunction(() => document.querySelector("#engine-status")?.textContent.toLowerCase() === "running");
+  assert.match(await page.locator("#engine-model").innerText(), /demo/);
+  await page.locator("#engine-unload").click();
+  await page.waitForFunction(() => document.querySelector("#engine-status")?.textContent.toLowerCase() === "stopped");
   await page.locator("#chat-tab").click();
   assert.equal(await page.locator("#chat-tab").getAttribute("aria-selected"), "true");
   assert.equal(await page.locator("#inference-panel").isVisible(), false);

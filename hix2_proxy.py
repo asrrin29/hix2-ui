@@ -12,8 +12,12 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
+import threading
 from typing import Any
 from urllib import error, parse, request
+
+from engine import EngineError, EngineManager
 
 STATIC_ROOT = Path(__file__).resolve().parent / "web"
 DEFAULT_HIX2_URL = "http://127.0.0.1:8127/v1"
@@ -169,6 +173,7 @@ class UIRequestHandler(BaseHTTPRequestHandler):
     server_version = "Hix2UI/1.0"
     base_url = DEFAULT_HIX2_URL
     api_key = ""
+    engine_manager: EngineManager | None = None
 
     def log_message(self, format: str, *args: Any) -> None:
         if os.environ.get("HIX2_UI_QUIET") != "1":
@@ -191,6 +196,12 @@ class UIRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = parse.urlsplit(self.path).path
+        if path == "/api/engine":
+            if self.engine_manager is None:
+                self.send_json(503, {"error": "Managed engine support is not configured."})
+                return
+            self.send_json(200, self.engine_manager.payload())
+            return
         if path.startswith("/v1/"):
             status, content_type, body = relay_response(
                 self.base_url, path[3:], api_key=self.api_key
@@ -232,6 +243,9 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         if path.startswith("/v1/"):
             self.forward_external_post(path)
             return
+        if path in {"/api/engine/load", "/api/engine/unload"}:
+            self.handle_engine_request(path)
+            return
         if path not in {"/api/chat", "/api/chat-nonstream", "/api/config"}:
             self.send_json(404, {"error": "Unknown UI API route."})
             return
@@ -258,9 +272,19 @@ class UIRequestHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
                 return
+            api_key = body.get("apiKey", "")
+            if not isinstance(api_key, str):
+                self.send_json(400, {"error": "The API key must be a string."})
+                return
+            try:
+                if self.engine_manager is not None:
+                    self.engine_manager.configure(endpoint, api_key)
+            except EngineError as exc:
+                self.send_json(exc.status, {"error": str(exc)})
+                return
             type(self).base_url = endpoint
-            type(self).api_key = body.get("apiKey", "")
-            self.send_json(200, {"endpoint": endpoint, "apiKey": type(self).api_key})
+            type(self).api_key = api_key
+            self.send_json(200, {"endpoint": endpoint, "apiKey": api_key})
             return
         if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
             self.send_json(400, {"error": "The chat request requires a messages array."})
@@ -286,6 +310,31 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         for chunk in relay_stream(self.base_url, body, api_key=self.api_key):
             self.wfile.write(chunk)
             self.wfile.flush()
+
+    def handle_engine_request(self, path: str) -> None:
+        if self.engine_manager is None:
+            self.send_json(503, {"error": "Managed engine support is not configured."})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 1024:
+                self.send_json(400, {"error": "A JSON request body is required."})
+                return
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, json.JSONDecodeError):
+            self.send_json(400, {"error": "The engine request must be valid JSON."})
+            return
+        try:
+            if path == "/api/engine/load":
+                if not isinstance(body, dict) or not isinstance(body.get("modelId"), str):
+                    self.send_json(400, {"error": "A modelId is required."})
+                    return
+                result = self.engine_manager.load(body["modelId"])
+            else:
+                result = self.engine_manager.unload()
+            self.send_json(200, result)
+        except EngineError as exc:
+            self.send_json(exc.status, {"error": str(exc)})
 
     def forward_external_post(self, path: str) -> None:
         """Forward an external OpenAI-compatible request without changing its body."""
@@ -340,13 +389,21 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         self.send_bytes(200, content_type, candidate.read_bytes())
 
 
-def make_server(host: str, port: int, base_url: str, api_key: str) -> ThreadingHTTPServer:
+def make_server(
+    host: str,
+    port: int,
+    base_url: str,
+    api_key: str,
+    engine_manager: EngineManager | None = None,
+) -> ThreadingHTTPServer:
     """Create a UI server with an explicit upstream configuration."""
     handler = type("ConfiguredUIRequestHandler", (UIRequestHandler,), {})
     handler.base_url = normalize_base_url(base_url)
     handler.api_key = api_key
+    handler.engine_manager = engine_manager
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
+    server.engine_manager = engine_manager
     return server
 
 
@@ -356,18 +413,66 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8123)
     parser.add_argument("--hix2-url", default=os.environ.get("HIX2_URL", DEFAULT_HIX2_URL))
     parser.add_argument("--api-key", default=os.environ.get("HIX2_API_KEY", ""))
+    parser.add_argument(
+        "--model-config",
+        action="append",
+        default=[],
+        metavar="FILE.json",
+        help="Model JSON to make available and start at UI startup. Repeat to add more configurations.",
+    )
+    parser.add_argument("--start-model", metavar="ID", help="Start this model configuration when the UI starts.")
+    parser.add_argument("--hix2-binary", default=os.environ.get("HIX2_BINARY", "hix2"))
+    parser.add_argument(
+        "--model-directory",
+        default=os.environ.get("HIX2_MODEL_DIRECTORY"),
+        help="Optional directory scanned for model JSON files.",
+    )
+    parser.add_argument("--startup-timeout", type=float, default=300.0, help="Seconds to wait for engine readiness.")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
-    server = make_server(args.host, args.port, args.hix2_url, args.api_key)
+    if args.startup_timeout <= 0:
+        parser.error("--startup-timeout must be greater than zero")
+    base_url = normalize_base_url(args.hix2_url)
+    manager = EngineManager(
+        base_url,
+        args.api_key,
+        binary=args.hix2_binary,
+        model_directory=args.model_directory,
+        extra_config_paths=tuple(args.model_config),
+        startup_timeout=args.startup_timeout,
+    )
+    server = make_server(args.host, args.port, base_url, args.api_key, manager)
+    stopping = False
+
+    def stop_server(signum: int, frame: object) -> None:
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop_server)
+    signal.signal(signal.SIGINT, stop_server)
     print(f"hix2 UI: http://{args.host}:{args.port}")
-    print(f"hix2 API: {normalize_base_url(args.hix2_url)}")
+    print(f"hix2 API: {base_url}")
+    if args.model_directory:
+        print(f"Model directory: {Path(args.model_directory).expanduser().resolve()}")
     try:
+        startup_id = args.start_model or (
+            str(Path(args.model_config[0]).expanduser().resolve().stem) if args.model_config else None
+        )
+        if startup_id:
+            config = manager.load(startup_id)
+            print(f"Starting model: {config['active']}")
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    except EngineError as exc:
+        parser.error(str(exc))
     finally:
         server.server_close()
+        manager.close()
 
 
 if __name__ == "__main__":

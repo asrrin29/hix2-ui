@@ -6,9 +6,10 @@ from pathlib import Path
 import sys
 import threading
 import unittest
-from urllib import request
+from urllib import error, request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from engine import EngineError
 import hix2_proxy
 
 
@@ -88,6 +89,29 @@ class FakeHix2Handler(BaseHTTPRequestHandler):
         for chunk in chunks:
             self.wfile.write(chunk)
             self.wfile.flush()
+
+
+class StubEngineManager:
+    def __init__(self) -> None:
+        self.loads: list[str] = []
+        self.unloads = 0
+        self.configurations: list[tuple[str, str]] = []
+
+    def payload(self) -> dict:
+        return {"managed": True, "status": "stopped", "models": [{"id": "demo", "name": "Demo"}]}
+
+    def load(self, model_id: str) -> dict:
+        if model_id == "bad":
+            raise EngineError("Cannot start model.", 500)
+        self.loads.append(model_id)
+        return {"managed": True, "status": "starting", "active": model_id}
+
+    def unload(self) -> dict:
+        self.unloads += 1
+        return {"managed": True, "status": "stopped"}
+
+    def configure(self, endpoint: str, api_key: str) -> None:
+        self.configurations.append((endpoint, api_key))
 
 
 class ProxyTests(unittest.TestCase):
@@ -225,6 +249,44 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(handler.base_url, "http://127.0.0.1:9999/v1")
         handler.base_url = f"http://127.0.0.1:{self.fake.server_port}/v1"
         handler.api_key = "secret"
+
+    def test_engine_routes_validate_requests_and_return_manager_state(self) -> None:
+        manager = StubEngineManager()
+        handler = self.ui.RequestHandlerClass
+        previous = handler.engine_manager
+        handler.engine_manager = manager
+        self.addCleanup(setattr, handler, "engine_manager", previous)
+
+        status, _, body = self.get("/api/engine")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["models"][0]["id"], "demo")
+        status, _, body = self.post("/api/engine/load", {"modelId": "demo"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["active"], "demo")
+        self.assertEqual(manager.loads, ["demo"])
+        status, _, body = self.post("/api/engine/unload", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "stopped")
+        self.assertEqual(manager.unloads, 1)
+
+        with self.assertRaises(error.HTTPError) as raised:
+            self.post("/api/engine/load", {})
+        self.assertEqual(raised.exception.code, 400)
+        with self.assertRaises(error.HTTPError) as raised:
+            self.post("/api/engine/load", {"modelId": "bad"})
+        self.assertEqual(raised.exception.code, 500)
+
+    def test_configuration_updates_the_managed_engine(self) -> None:
+        manager = StubEngineManager()
+        handler = self.ui.RequestHandlerClass
+        previous = handler.engine_manager
+        handler.engine_manager = manager
+        self.addCleanup(setattr, handler, "engine_manager", previous)
+        self.post("/api/config", {"endpoint": "http://127.0.0.1:9999/v1", "apiKey": "new"})
+        self.assertEqual(manager.configurations, [("http://127.0.0.1:9999/v1", "new")])
+        handler.base_url = f"http://127.0.0.1:{self.fake.server_port}/v1"
+        handler.api_key = "secret"
+        handler.engine_manager = previous
 
     def test_normalize_base_url(self) -> None:
         self.assertEqual(hix2_proxy.normalize_base_url(" http://localhost:8128/v1/ "), "http://localhost:8128/v1")
