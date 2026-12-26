@@ -9,7 +9,7 @@ name: vram-graph
 status: active
 
 ## Next Best Action
-- Commit and publish the validated UI update
+- Start the next requested UI change
 ## Decisions
 - 2026-12-25 - Use a Python standard-library HTTP proxy and static browser UI - no runtime package installation is required.
 - 2026-12-25 - Retain selected Project Maya browser modules under their MIT license - the Markdown renderer and Preact bundle are derivative works.
@@ -29,7 +29,7 @@ status: active
 - Python: 11 tests passed with `HIX2_UI_QUIET=1 python3 -m unittest discover -s tests -p 'test_*.py'`.
 - JavaScript: 19 tests passed with `node --test tests/*.test.js`.
 - Chromium: model switching, streamed chat, aggregate and per-GPU VRAM values, and settings dialog passed with mocked and production API responses.
-- GitHub repository `asrrin29/hix2-ui` exists at `origin/main` commit `d0fc858`.
+- GitHub repository `asrrin29/hix2-ui` exists at `origin/main` commit `a3796fe`.
 
 ## Unknowns / Risks
 - The production server has not yet been manually reinstalled with hix2 on port 8127 and hix2-ui on port 8123.
