@@ -33,6 +33,14 @@ function Message({message}) {
     </article>`;
 }
 
+function ModelPicker({state, dispatch}) {
+  return html`<label class="model-picker"><span class="sr-only">Model</span>
+    <select id="model-select" aria-label="Model" value=${state.model} onChange=${(event) => dispatch({type: "model", value: event.currentTarget.value})}>
+      ${state.models.length ? state.models.map((model) => html`<option value=${model}>${model}</option>`) : html`<option value="">Detecting models…</option>`}
+    </select>
+  </label>`;
+}
+
 function Chat({state, dispatch}) {
   const chat = state.chats.find((item) => item.id === state.activeChat);
   const messages = chat?.messages || [];
@@ -62,11 +70,6 @@ function Chat({state, dispatch}) {
   return html`<section class="chat-panel" aria-label="Conversation">
     <header class="chat-header">
       <div><p class="eyebrow">Active model</p><h1>${state.model || "Waiting for hix2"}</h1></div>
-      <label class="model-picker"><span class="sr-only">Model</span>
-        <select id="model-select" aria-label="Model" value=${state.model} onChange=${(event) => dispatch({type: "model", value: event.currentTarget.value})}>
-          ${state.models.length ? state.models.map((model) => html`<option value=${model}>${model}</option>`) : html`<option value="">Detecting models…</option>`}
-        </select>
-      </label>
     </header>
     <div id="messages" class="messages" aria-live="polite">
       ${!messages.length ? html`
@@ -93,7 +96,10 @@ function Telemetry({telemetry, model}) {
   const values = deriveTelemetry(telemetry, model);
   useEffect(() => {
     for (const [key, value] of Object.entries(values)) {
-      const element = $(`metric-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`).replaceAll("_", "-")}`);
+      const id = key === "monitor-note"
+        ? key
+        : `metric-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`).replaceAll("_", "-")}`;
+      const element = $(id);
       if (element) element.textContent = value;
     }
     const monitorState = $("monitor-state");
@@ -123,6 +129,36 @@ function VramGraph({metrics}) {
   </div>`;
 }
 
+function InferenceMonitor({telemetry}) {
+  return html`<aside class="telemetry-panel" aria-label="Inference monitor">
+    <div class="panel-heading"><div><p class="eyebrow">Live monitor</p><h2>Inference</h2></div><span id="monitor-state" class="monitor-state">Waiting</span></div>
+    <div class="telemetry-grid">
+      ${[
+        ["active", "Active", "requests running"],
+        ["waiting", "Waiting", "requests queued"],
+        ["decode", "Decode", "tok/s"],
+        ["prefill", "Prefill", "tok/s"],
+        ["vram", "VRAM total", "all GPUs"],
+        ["kv", "KV cache", "used blocks"],
+        ["experts", "Experts in VRAM", "not exported"],
+        ["weights", "Weights", "placement"],
+        ["moe", "MoE in VRAM", "offload"],
+        ["temperature", "GPU temperature", "hottest sensor"],
+      ].map(([key, label, detail]) => html`<div class="metric"><span>${label}</span><strong id=${`metric-${key}`}>—</strong><small id=${`metric-${key}-detail`}>${detail}</small></div>`)}
+    </div>
+    <${VramGraph} metrics=${telemetry.metrics}/>
+    <div class="telemetry-details">
+      ${[
+        ["tp", "Tensor parallel"], ["steps", "Decode steps"], ["completed", "Completed"],
+        ["tokens-step", "Tok / step"], ["gtt", "GTT memory"], ["power", "GPU power"],
+        ["kv-vram", "KV in VRAM"], ["moe-ram", "MoE in RAM"], ["moe-disk", "KV on disk"],
+      ].map(([key, label]) => html`<div><span>${label}</span><strong id=${`metric-${key}`}>—</strong></div>`)}
+    </div>
+    <div class="monitor-note"><span class="local-indicator"></span><p id="monitor-note">Metrics update when hix2 is available.</p></div>
+    <${Telemetry} telemetry=${telemetry} model=${telemetry.model}/>
+  </aside>`;
+}
+
 function History({state, dispatch}) {
   return html`
     <aside class="history-panel" aria-label="Chat history">
@@ -136,6 +172,7 @@ function History({state, dispatch}) {
 
 function App() {
   const [state, setState] = useState(loadState());
+  const [activeTab, setActiveTab] = useState("inference");
   const [telemetry, setTelemetry] = useState({metrics: {}, profile: null, rates: {}, online: false});
   const previousMetricsRef = useRef(null);
   const previousMetricsAtRef = useRef(null);
@@ -319,6 +356,18 @@ function App() {
     }
   }
 
+  function tabKeydown(event) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = ["inference", "chat"];
+    const currentIndex = Math.max(0, tabs.indexOf(event.target.id.replace("-tab", "")));
+    const next = event.key === "Home" ? tabs[0]
+      : event.key === "End" ? tabs.at(-1)
+      : tabs[(currentIndex + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    setActiveTab(next);
+    $(`${next}-tab`).focus();
+  }
+
   async function settings(event) {
     event.preventDefault();
     const endpoint = $("hix2-url").value;
@@ -341,38 +390,21 @@ function App() {
     <header class="topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true">H</span><div><strong>hix2</strong><span>inference console</span></div></div>
       <div class="connection"><span id="status-dot" class="status-dot"></span><span id="connection-label">Connecting to hix2</span></div>
+      <${ModelPicker} state=${state} dispatch=${dispatch}/>
       <button id="settings-button" class="button button-quiet" type="button" onClick=${() => $("settings-dialog").showModal()}>Connection</button>
     </header>
+    <nav class="tab-bar" role="tablist" aria-label="Interface" onKeyDown=${tabKeydown}>
+      <button id="inference-tab" class=${`tab-button ${activeTab === "inference" ? "is-active" : ""}`} type="button" role="tab" aria-selected=${activeTab === "inference"} aria-controls="inference-panel" tabIndex=${activeTab === "inference" ? 0 : -1} onClick=${() => setActiveTab("inference")}>Inference</button>
+      <button id="chat-tab" class=${`tab-button ${activeTab === "chat" ? "is-active" : ""}`} type="button" role="tab" aria-selected=${activeTab === "chat"} aria-controls="chat-panel" tabIndex=${activeTab === "chat" ? 0 : -1} onClick=${() => setActiveTab("chat")}>Chat</button>
+    </nav>
     <main class="workspace">
-      <${History} state=${state} dispatch=${dispatch}/>
-      <${Chat} state=${state} dispatch=${dispatch}/>
-      <aside class="telemetry-panel" aria-label="Inference monitor">
-        <div class="panel-heading"><div><p class="eyebrow">Live monitor</p><h2>Inference</h2></div><span id="monitor-state" class="monitor-state">Waiting</span></div>
-        <div class="telemetry-grid">
-          ${[
-            ["active", "Active", "requests running"],
-            ["waiting", "Waiting", "requests queued"],
-            ["decode", "Decode", "tok/s"],
-            ["prefill", "Prefill", "tok/s"],
-            ["vram", "VRAM total", "all GPUs"],
-            ["kv", "KV cache", "used blocks"],
-            ["experts", "Experts in VRAM", "not exported"],
-            ["weights", "Weights", "placement"],
-            ["moe", "MoE in VRAM", "offload"],
-            ["temperature", "GPU temperature", "hottest sensor"],
-          ].map(([key, label, detail]) => html`<div class="metric"><span>${label}</span><strong id=${`metric-${key}`}>—</strong><small id=${`metric-${key}-detail`}>${detail}</small></div>`)}
-        </div>
-        <${VramGraph} metrics=${telemetry.metrics}/>
-        <div class="telemetry-details">
-          ${[
-            ["tp", "Tensor parallel"], ["steps", "Decode steps"], ["completed", "Completed"],
-            ["tokens-step", "Tok / step"], ["gtt", "GTT memory"], ["power", "GPU power"],
-            ["kv-vram", "KV in VRAM"], ["moe-ram", "MoE in RAM"], ["moe-disk", "KV on disk"],
-          ].map(([key, label]) => html`<div><span>${label}</span><strong id=${`metric-${key}`}>—</strong></div>`)}
-        </div>
-        <div class="monitor-note"><span class="local-indicator"></span><p id="monitor-note">Metrics update when hix2 is available.</p></div>
-        <${Telemetry} telemetry=${telemetry} model=${telemetry.model}/>
-      </aside>
+      <section id="inference-panel" class="tab-panel inference-panel" role="tabpanel" aria-labelledby="inference-tab" hidden=${activeTab !== "inference"}>
+        <${InferenceMonitor} telemetry=${telemetry}/>
+      </section>
+      <div id="chat-panel" class="tab-panel chat-workspace" role="tabpanel" aria-labelledby="chat-tab" hidden=${activeTab !== "chat"}>
+        <${History} state=${state} dispatch=${dispatch}/>
+        <${Chat} state=${state} dispatch=${dispatch}/>
+      </div>
     </main>
     <dialog id="settings-dialog" class="settings-dialog">
       <form id="settings-form" onSubmit=${settings}>

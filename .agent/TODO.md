@@ -13,3 +13,5 @@
 11. [x] T11 | Change local links to hix2 port 8127 and UI port 8123 (closed 2026-12-26: UI default and browser test now use 127.0.0.1:8123; hix2 remains 127.0.0.1:8127)
 12. [x] T12 | Validate and publish the port configuration (closed 2026-12-26: 11 Python, 16 JavaScript, and Chromium tests passed; production models endpoint returned 200)
 13. [x] T13 | Add the UI-only per-GPU VRAM allocation graph and unavailable subsystem values (closed 2026-12-26: Exact used and total VRAM for each GPU, five unavailable subsystem rows, and all test suites passed)
+14. [x] T14 | Make inference the default full-page tab and move chat to a second tab (closed 2026-12-26: Inference is the default full-page tab; Chat is a separate responsive tab with keyboard navigation)
+15. [x] T15 | Validate tab behavior, proxy compatibility, and responsive layout (closed 2026-12-26: 11 Python, 20 JavaScript, and Chromium tests passed; desktop and 390px mobile rendering checked)

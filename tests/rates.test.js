@@ -184,6 +184,12 @@ test("telemetry prefers profile MoE memory and leaves unsupported values unavail
   assert.equal(deriveTelemetry({metrics: {}}, null).moe, "—");
 });
 
+test("telemetry explains live estimates and profiling availability", () => {
+  assert.match(deriveTelemetry({online: true, metrics: {}, profile: null}, null)["monitor-note"], /Live metrics.*estimates/);
+  assert.match(deriveTelemetry({online: true, metrics: {}, profile: {memory: {live: {}}}}, null)["monitor-note"], /Profile data is available/);
+  assert.equal(deriveTelemetry({online: false, metrics: {}, profile: null}, null)["monitor-note"], "Metrics update when hix2 is available.");
+});
+
 test("telemetry labels counter decode as steps and does not invent expert counts", () => {
   const values = deriveTelemetry({
     online: true,

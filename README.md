@@ -30,6 +30,8 @@ The proxy listens on `127.0.0.1` by default. Use a different host only when the 
 
 ## Interface
 
+- **Inference** is the default tab and uses the full page for live monitoring.
+- **Chat** is a second tab with saved conversations and the message composer.
 - **Conversations** are saved in the browser's local storage. They are not sent to a database.
 - **Inference** reads hix2's Prometheus metrics every two seconds. Metrics that hix2 does not export remain unavailable.
 - **Decode and prefill rates** use hix2's profile timings when profiling is enabled. Request timings and metric deltas provide fallbacks.

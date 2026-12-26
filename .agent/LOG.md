@@ -211,3 +211,59 @@
      M .agent/LOG.md
      M .agent/SNAPSHOT.md
      M .agent/STATE.md
+
+## 2026-12-26T19:03:24Z
+
+- action: Started inference-first tab layout
+- next: Implement tabs and responsive monitor layout
+     M .agent/LOG.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+
+## 2026-12-26T19:40:34Z
+
+- action: checkpoint (Verify inference-first tab implementation)
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M tests/browser.test.mjs
+     M web/app.css
+     M web/app.js
+
+## 2026-12-26T19:52:59Z
+
+- action: closed T14: Inference is the default full-page tab; Chat is a separate responsive tab with keyboard navigation
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M tests/browser.test.mjs
+     M tests/rates.test.js
+
+## 2026-12-26T19:52:59Z
+
+- action: closed T15: 11 Python, 20 JavaScript, and Chromium tests passed; desktop and 390px mobile rendering checked
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M tests/browser.test.mjs
+     M tests/rates.test.js
+
+## 2026-12-26T19:54:05Z
+
+- action: checkpoint (Validated inference-first tabs before commit)
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M tests/browser.test.mjs
+     M tests/rates.test.js

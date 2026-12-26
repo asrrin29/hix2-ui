@@ -210,7 +210,7 @@ export function deriveTelemetry(telemetry, model) {
     ? `${formatNumber(moeHits)} hits · ${formatNumber(moeMisses)} misses`
     : "not exported";
   const vramCount = gpuCount(metrics, "hix2_gpu_vram_used_bytes");
-  const monitorNote = onlineNote(telemetry?.online);
+  const monitorNote = onlineNote(telemetry?.online, profile);
   return {
     active: formatNumber(numberOrNull(metrics.hix2_requests_active)),
     waiting: formatNumber(numberOrNull(metrics.hix2_requests_waiting)),
@@ -251,8 +251,9 @@ export function deriveTelemetry(telemetry, model) {
   };
 }
 
-function onlineNote(online) {
-  return online
-    ? "Profile rates use hix2 phase timings. Counter rates are estimates. Profile fields require --profile."
-    : "Metrics update when hix2 is available.";
+function onlineNote(online, profile) {
+  if (!online) return "Metrics update when hix2 is available.";
+  return profile
+    ? "Live metrics · Profile data is available. Rates use profile timings when available."
+    : "Live metrics · Rates are estimates. Enable hix2 profiling for phase timings and memory details.";
 }
