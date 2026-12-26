@@ -34,6 +34,11 @@ export function formatMemory(used, total) {
   return `${formatBytes(usedBytes)} / ${formatBytes(totalBytes)}`;
 }
 
+export function formatExactBytes(value) {
+  const bytes = numberOrNull(value);
+  return bytes === null ? "—" : `${formatNumber(bytes)} B`;
+}
+
 export function gpuSum(metrics, name) {
   const samples = Object.entries(metrics)
     .filter(([key]) => key === name || key.startsWith(`${name}{`))
@@ -51,6 +56,75 @@ export function gpuCount(metrics, name) {
     if (match) labels.add(match[1]);
   }
   return labels.size || (Object.keys(metrics).some((key) => key === name || key.startsWith(`${name}{`)) ? 1 : 0);
+}
+
+function gpuId(key) {
+  const match = key.match(/(?:^|[,{])gpu="([^"]+)"/);
+  return match?.[1] || "0";
+}
+
+export function gpuVram(metrics) {
+  const used = new Map();
+  const total = new Map();
+  for (const [key, value] of Object.entries(metrics || {})) {
+    const bytes = numberOrNull(value);
+    if (bytes === null) continue;
+    const id = gpuId(key);
+    if (key === "hix2_gpu_vram_used_bytes" || key.startsWith("hix2_gpu_vram_used_bytes{")) {
+      used.set(id, bytes);
+    } else if (key === "hix2_gpu_vram_total_bytes" || key.startsWith("hix2_gpu_vram_total_bytes{")) {
+      total.set(id, bytes);
+    }
+  }
+  const ids = [...new Set([...used.keys(), ...total.keys()])]
+    .sort((a, b) => {
+      const aNumber = Number(a);
+      const bNumber = Number(b);
+      return Number.isFinite(aNumber) && Number.isFinite(bNumber) && aNumber !== bNumber
+        ? aNumber - bNumber
+        : a.localeCompare(b);
+    });
+  return ids.map((id) => {
+    const usedBytes = used.get(id) ?? null;
+    const totalBytes = total.get(id) ?? null;
+    const percent = usedBytes !== null && totalBytes > 0
+      ? Math.min(100, Math.max(0, (usedBytes / totalBytes) * 100))
+      : null;
+    return {id, used: usedBytes, total: totalBytes, percent};
+  });
+}
+
+const VRAM_PART_DEFINITIONS = [
+  {key: "kv", label: "KV cache", names: ["hix2_gpu_vram_kv_bytes"]},
+  {key: "experts", label: "Experts", names: ["hix2_gpu_vram_experts_bytes", "hix2_gpu_vram_moe_bytes"]},
+  {key: "weights", label: "Weights", names: ["hix2_gpu_vram_weights_bytes"]},
+  {key: "vision", label: "Vision tower", names: ["hix2_gpu_vram_vision_bytes", "hix2_gpu_vram_vision_tower_bytes"]},
+  {key: "other", label: "Other", names: ["hix2_gpu_vram_other_bytes"]},
+];
+
+function gpuMetric(metrics, names, id) {
+  for (const name of names) {
+    for (const [key, value] of Object.entries(metrics || {})) {
+      if (key !== name && !key.startsWith(`${name}{`)) continue;
+      if (gpuId(key) !== id) continue;
+      const bytes = numberOrNull(value);
+      if (bytes !== null) return bytes;
+    }
+  }
+  return null;
+}
+
+export function vramParts(metrics, id, used = null) {
+  const parts = VRAM_PART_DEFINITIONS.map(({names, ...definition}) => ({
+    ...definition,
+    bytes: gpuMetric(metrics, names, id),
+  }));
+  const named = parts.filter((part) => part.key !== "other");
+  const other = parts.find((part) => part.key === "other");
+  if (other.bytes === null && used !== null && named.every((part) => part.bytes !== null)) {
+    other.bytes = Math.max(0, used - named.reduce((sum, part) => sum + part.bytes, 0));
+  }
+  return parts;
 }
 
 function formatRate(value, unit = "tok/s") {

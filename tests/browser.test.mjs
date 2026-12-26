@@ -26,8 +26,10 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
       hix2_requests_active: 1,
       hix2_kv_blocks_free: 2,
       hix2_kv_blocks_total: 4,
-      hix2_gpu_vram_used_bytes: 1024 ** 3,
-      hix2_gpu_vram_total_bytes: 8 * 1024 ** 3,
+      'hix2_gpu_vram_used_bytes{gpu="0",render="renderD128"}': 1024 ** 3,
+      'hix2_gpu_vram_used_bytes{gpu="1",render="renderD129"}': 2 * 1024 ** 3,
+      'hix2_gpu_vram_total_bytes{gpu="0",render="renderD128"}': 8 * 1024 ** 3,
+      'hix2_gpu_vram_total_bytes{gpu="1",render="renderD129"}': 8 * 1024 ** 3,
       hix2_decode_steps_total: 100,
     }),
   }));
@@ -54,7 +56,14 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
   assert.equal(await page.locator("#metric-prefill").innerText(), "30 tok/s");
   assert.equal(await page.locator("#metric-decode-detail").innerText(), "profile · 1 s");
   assert.equal(await page.locator("#metric-prefill-detail").innerText(), "profile · 2 s");
-  assert.equal(await page.locator("#metric-vram").innerText(), "1 GiB / 8 GiB");
+  assert.equal(await page.locator(".vram-row").count(), 2);
+  assert.equal(await page.locator(".vram-row").nth(0).locator(".vram-row-header strong").innerText(), "1 GiB / 8 GiB");
+  assert.equal(await page.locator(".vram-row").nth(1).locator(".vram-row-header strong").innerText(), "2 GiB / 8 GiB");
+  assert.equal(await page.locator(".vram-fill").nth(0).evaluate((element) => element.style.width), "12.5%");
+  assert.equal(await page.locator(".vram-row").nth(0).locator(".vram-exact").innerText(), "1,073,741,824 B used · 8,589,934,592 B total");
+  assert.equal(await page.locator(".vram-row").nth(0).locator(".vram-part").count(), 5);
+  assert.equal(await page.locator(".vram-row").nth(0).locator(".vram-part strong").first().innerText(), "Unavailable");
+  assert.equal(await page.locator(".vram-row").nth(1).locator(".vram-part").count(), 5);
   assert.equal(await page.locator("#metric-kv").innerText(), "50.0%");
   assert.equal(await page.locator("#metric-experts").innerText(), "—");
   assert.match(await page.locator("#metric-experts-detail").innerText(), /8 \/ token/);

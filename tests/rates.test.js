@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {counterRates, mergeRates, profileRates, requestRates} from "../web/rates.js";
-import {deriveTelemetry, formatBytes, gpuSum} from "../web/telemetry.js";
+import {deriveTelemetry, formatBytes, formatExactBytes, gpuSum, gpuVram, vramParts} from "../web/telemetry.js";
 
 test("request rates use token usage and exclude cached prompt tokens", () => {
   const rates = requestRates(
@@ -82,6 +82,58 @@ test("GPU memory sums labelled series and formats unavailable values", () => {
   assert.equal(gpuSum(metrics, "hix2_gpu_vram_used_bytes"), 3 * 1024 ** 3);
   assert.equal(formatBytes(1024 ** 3), "1 GiB");
   assert.equal(formatBytes(null), "—");
+});
+
+test("GPU VRAM allocation pairs used and total samples by GPU", () => {
+  const gib = 1024 ** 3;
+  const metrics = {
+    'hix2_gpu_vram_used_bytes{gpu="0",render="renderD128"}': gib,
+    'hix2_gpu_vram_used_bytes{gpu="1",render="renderD129"}': 2 * gib,
+    'hix2_gpu_vram_total_bytes{gpu="0",render="renderD128"}': 8 * gib,
+    'hix2_gpu_vram_total_bytes{gpu="1",render="renderD129"}': 8 * gib,
+  };
+  assert.deepEqual(gpuVram(metrics), [
+    {id: "0", used: gib, total: 8 * gib, percent: 12.5},
+    {id: "1", used: 2 * gib, total: 8 * gib, percent: 25},
+  ]);
+  assert.deepEqual(gpuVram({
+    hix2_gpu_vram_used_bytes: gib,
+    hix2_gpu_vram_total_bytes: 8 * gib,
+  }), [{id: "0", used: gib, total: 8 * gib, percent: 12.5}]);
+});
+
+test("GPU VRAM allocation handles missing, zero, and invalid samples", () => {
+  const gib = 1024 ** 3;
+  assert.deepEqual(gpuVram({
+    'hix2_gpu_vram_used_bytes{gpu="0"}': gib,
+    'hix2_gpu_vram_total_bytes{gpu="0"}': 0,
+    'hix2_gpu_vram_used_bytes{gpu="1"}': -1,
+    'hix2_gpu_vram_total_bytes{gpu="1"}': 8 * gib,
+  }), [
+    {id: "0", used: gib, total: 0, percent: null},
+    {id: "1", used: null, total: 8 * gib, percent: null},
+  ]);
+  assert.equal(gpuVram({
+    'hix2_gpu_vram_used_bytes{gpu="0"}': 10 * gib,
+    'hix2_gpu_vram_total_bytes{gpu="0"}': 8 * gib,
+  })[0].percent, 100);
+  assert.deepEqual(gpuVram({}), []);
+});
+
+test("VRAM subsystem values remain unavailable without per-GPU gauges", () => {
+  const gib = 1024 ** 3;
+  const metrics = {
+    'hix2_gpu_vram_used_bytes{gpu="0"}': gib,
+    'hix2_gpu_vram_total_bytes{gpu="0"}': 8 * gib,
+  };
+  assert.equal(formatExactBytes(gib), "1,073,741,824 B");
+  assert.deepEqual(vramParts(metrics, "0", gib).map((part) => part.bytes), [null, null, null, null, null]);
+  assert.deepEqual(vramParts({
+    'hix2_gpu_vram_kv_bytes{gpu="0"}': gib,
+    'hix2_gpu_vram_experts_bytes{gpu="0"}': 2 * gib,
+    'hix2_gpu_vram_weights_bytes{gpu="0"}': 3 * gib,
+    'hix2_gpu_vram_vision_bytes{gpu="0"}': 4 * gib,
+  }, "0", 11 * gib).map((part) => part.bytes), [gib, 2 * gib, 3 * gib, 4 * gib, gib]);
 });
 
 test("telemetry displays real rates and leaves unsupported fields unavailable", () => {

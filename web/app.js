@@ -2,7 +2,7 @@ import {html, render, useEffect, useRef, useState} from "./maya/preact.js";
 import {onCodeClick, streamingMarkdown} from "./maya/md.js";
 import {extractDelta, readEventStream} from "./protocol.js";
 import {counterRates, mergeRates, profileRates, requestRates} from "./rates.js";
-import {deriveTelemetry} from "./telemetry.js";
+import {deriveTelemetry, formatExactBytes, formatMemory, gpuVram, vramParts} from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = "hix2-ui.v1";
@@ -101,6 +101,26 @@ function Telemetry({telemetry, model}) {
     monitorState.classList.toggle("is-live", telemetry.online);
   }, [telemetry, model]);
   return null;
+}
+
+function VramGraph({metrics}) {
+  const gpus = gpuVram(metrics || {});
+  return html`<div class="vram-graph" role="group" aria-label="GPU VRAM allocation">
+    <div class="vram-heading"><span>VRAM allocation</span><small>used / total</small></div>
+    ${gpus.length ? gpus.map((gpu) => {
+      const memory = formatMemory(gpu.used, gpu.total);
+      const parts = vramParts(metrics, gpu.id, gpu.used);
+      const knownParts = parts.filter((part) => part.bytes !== null);
+      return html`<div class="vram-row" key=${gpu.id}>
+        <div class="vram-row-header"><span>GPU ${gpu.id}</span><strong>${memory}</strong></div>
+        <div class="vram-exact">${formatExactBytes(gpu.used)} used · ${formatExactBytes(gpu.total)} total</div>
+        <div class="vram-track" role="img" aria-label=${`GPU ${gpu.id} VRAM: ${memory}`}>
+          ${knownParts.length ? knownParts.map((part) => html`<div class="vram-fill vram-${part.key}" style=${`width: ${(part.bytes / Math.max(gpu.total, 1)) * 100}%`}></div>`) : html`<div class="vram-fill" style=${`width: ${gpu.percent ?? 0}%`}></div>`}
+        </div>
+        <div class="vram-parts">${parts.map((part) => html`<div class="vram-part vram-${part.key}"><span>${part.label}</span><strong>${part.bytes === null ? "Unavailable" : formatExactBytes(part.bytes)}</strong></div>`)}</div>
+      </div>`;
+    }) : html`<p class="vram-empty">VRAM not exported</p>`}
+  </div>`;
 }
 
 function History({state, dispatch}) {
@@ -334,7 +354,7 @@ function App() {
             ["waiting", "Waiting", "requests queued"],
             ["decode", "Decode", "tok/s"],
             ["prefill", "Prefill", "tok/s"],
-            ["vram", "VRAM", "used / total"],
+            ["vram", "VRAM total", "all GPUs"],
             ["kv", "KV cache", "used blocks"],
             ["experts", "Experts in VRAM", "not exported"],
             ["weights", "Weights", "placement"],
@@ -342,6 +362,7 @@ function App() {
             ["temperature", "GPU temperature", "hottest sensor"],
           ].map(([key, label, detail]) => html`<div class="metric"><span>${label}</span><strong id=${`metric-${key}`}>—</strong><small id=${`metric-${key}-detail`}>${detail}</small></div>`)}
         </div>
+        <${VramGraph} metrics=${telemetry.metrics}/>
         <div class="telemetry-details">
           ${[
             ["tp", "Tensor parallel"], ["steps", "Decode steps"], ["completed", "Completed"],

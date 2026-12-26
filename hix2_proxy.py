@@ -78,29 +78,39 @@ def relay_response(
     stream: bool = False,
 ) -> tuple[int, str, bytes]:
     """Relay one buffered API request and preserve its status and content type."""
-    if path == "/chat":
-        upstream_path = "/chat/completions"
+    upstream_path = "/chat/completions" if path == "/chat" else path
+    is_telemetry = upstream_path in {"/metrics", "/debug/profile"}
+    parsed = parse.urlsplit(base_url)
+    prefix = parsed.path.rstrip("/")
+    if is_telemetry:
+        paths = [f"{prefix}{upstream_path}"]
+        if prefix:
+            paths.append(upstream_path)
     else:
-        upstream_path = path
-    if upstream_path in {"/metrics", "/debug/profile"}:
-        parsed = parse.urlsplit(base_url)
-        url = parse.urlunsplit((parsed.scheme, parsed.netloc, upstream_path, "", ""))
-    else:
-        url = f"{base_url}{upstream_path}"
+        paths = [f"{base_url}{upstream_path}"]
     headers = {
         "Accept": "text/event-stream" if stream else "application/json",
         "Content-Type": "application/json",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    req = request.Request(url, data=body or None, headers=headers, method="POST" if body else "GET")
-    try:
-        with request.urlopen(req, timeout=timeout) as response:
-            content_type = response.headers.get_content_type()
-            return response.status, content_type, response.read()
-    except error.HTTPError as exc:
+    last_error = None
+    for index, route in enumerate(paths):
+        url = route if index == 0 and not is_telemetry else parse.urlunsplit((parsed.scheme, parsed.netloc, route, "", ""))
+        req = request.Request(url, data=body or None, headers=headers, method="POST" if body else "GET")
         try:
-            detail = json.loads(exc.read().decode("utf-8"))
+            with request.urlopen(req, timeout=timeout) as response:
+                return response.status, response.headers.get_content_type(), response.read()
+        except error.HTTPError as exc:
+            if exc.code != 404 or index == len(paths) - 1:
+                last_error = exc
+                break
+        except (error.URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+            break
+    if isinstance(last_error, error.HTTPError):
+        try:
+            detail = json.loads(last_error.read().decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             detail = None
         if isinstance(detail, dict):
@@ -110,12 +120,11 @@ def relay_response(
         else:
             message = detail
         if not isinstance(message, str) or not message:
-            message = f"hix2 returned HTTP {exc.code}."
-        return exc.code, "application/json", json.dumps({"error": message}).encode()
-    except (error.URLError, TimeoutError, OSError) as exc:
-        reason = getattr(exc, "reason", exc)
-        message = f"Cannot reach hix2 at {base_url}. Start hix2 or check the address. ({reason})"
-        return 502, "application/json", json.dumps({"error": message}).encode()
+            message = f"hix2 returned HTTP {last_error.code}."
+        return last_error.code, "application/json", json.dumps({"error": message}).encode()
+    reason = getattr(last_error, "reason", last_error)
+    message = f"Cannot reach hix2 at {base_url}. Start hix2 or check the address. ({reason})"
+    return 502, "application/json", json.dumps({"error": message}).encode()
 
 
 def relay_stream(

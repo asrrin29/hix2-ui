@@ -12,3 +12,4 @@
 10. [x] T10 | Record production topology and manual port installation (closed 2026-12-26: Saved production URL and manual port decision in memory, README, and STATE)
 11. [x] T11 | Change local links to hix2 port 8127 and UI port 8123 (closed 2026-12-26: UI default and browser test now use 127.0.0.1:8123; hix2 remains 127.0.0.1:8127)
 12. [x] T12 | Validate and publish the port configuration (closed 2026-12-26: 11 Python, 16 JavaScript, and Chromium tests passed; production models endpoint returned 200)
+13. [x] T13 | Add the UI-only per-GPU VRAM allocation graph and unavailable subsystem values (closed 2026-12-26: Exact used and total VRAM for each GPU, five unavailable subsystem rows, and all test suites passed)

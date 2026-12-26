@@ -134,3 +134,67 @@
      M README.md
      M hix2_proxy.py
      M tests/browser.test.mjs
+
+## 2026-12-26T18:17:02Z
+
+- action: Selected UI-only VRAM fallback
+- next: Implement exact used/total values and unavailable subsystem rows
+     M .agent/LOG.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M tests/browser.test.mjs
+     M tests/rates.test.js
+     M web/app.css
+     M web/app.js
+     M web/telemetry.js
+
+## 2026-12-26T18:34:57Z
+
+- action: UI-only VRAM graph implemented
+- next: Commit and publish the validated UI change
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M tests/browser.test.mjs
+     M tests/rates.test.js
+     M web/app.css
+
+## 2026-12-26T18:36:36Z
+
+- action: closed T13: Exact used and total VRAM for each GPU, five unavailable subsystem rows, and all test suites passed
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M tests/browser.test.mjs
+     M tests/rates.test.js
+     M web/app.css
+
+## 2026-12-26T18:36:36Z
+
+- action: Recorded UI-only subsystem decision
+- next: Validate production bars and commit
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M tests/browser.test.mjs
+     M tests/rates.test.js
+     M web/app.css
+
+## 2026-12-26T18:45:08Z
+
+- action: Validated production VRAM graph and proxy route compatibility
+- next: Commit and publish the validated UI update
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+     M tests/rates.test.js

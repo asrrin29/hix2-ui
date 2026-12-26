@@ -5,11 +5,11 @@ Provide a local browser interface for hix2 with streamed chat, model selection, 
 
 ## Phase
 phase: 5
-name: production-ports
+name: vram-graph
 status: active
 
 ## Next Best Action
-- Validate local port changes
+- Commit and publish the validated UI update
 ## Decisions
 - 2026-12-25 - Use a Python standard-library HTTP proxy and static browser UI - no runtime package installation is required.
 - 2026-12-25 - Retain selected Project Maya browser modules under their MIT license - the Markdown renderer and Preact bundle are derivative works.
@@ -17,15 +17,18 @@ status: active
 - 2026-12-26 - Use hix2 API port 8127 and hix2-ui port 8123 for the user's manual production-server installation - the user selected these ports to replace the temporary 8081 UI port.
 - 2026-12-25 - Use GitHub for this open-source project and keep the repository private temporarily - the user requested a private upload.
 - 2026-12-25 - Self-close htm void elements in browser templates - htm otherwise treats following markup as input children and drops the rest of the app.
+- 2026-12-26 - Support both hix2 telemetry route layouts - production exposes /v1/metrics and /v1/debug/profile while the local source exposes /metrics and /debug/profile.
+- 2026-12-26 - Use UI-only exact used and total VRAM bars with unavailable subsystem rows - hix2 does not export exact per-GPU subsystem gauges and profiling is disabled.
 - 2026-12-26 - Use profile phase timings before request and counter estimates - hix2 exports separate prefill and decode windows.
 - 2026-12-26 - Leave unsupported telemetry values unavailable - hix2 does not export a reliable total expert count or explicit weight-location field.
 
 ## Known Good
 - hix2 reference: https://github.com/BlivionIaG/hix2, commit 9770c83eb51e98a362e4e610662f2580983fb8dd, Apache License 2.0.
 - Project Maya reference: https://github.com/mw00/project-maya, commit 00655481ce2b0689ab1c2e8d67034dc5701d6511, MIT License.
+- Production: `/v1/models` and `/v1/metrics` returned HTTP 200; `/v1/debug/profile` returned HTTP 404 because profiling is disabled.
 - Python: 11 tests passed with `HIX2_UI_QUIET=1 python3 -m unittest discover -s tests -p 'test_*.py'`.
-- JavaScript: 16 tests passed with `node --test tests/*.test.js`.
-- Chromium: model switching, streamed chat, telemetry values, and settings dialog passed with mocked API responses.
+- JavaScript: 19 tests passed with `node --test tests/*.test.js`.
+- Chromium: model switching, streamed chat, aggregate and per-GPU VRAM values, and settings dialog passed with mocked and production API responses.
 - GitHub repository `asrrin29/hix2-ui` exists at `origin/main` commit `d0fc858`.
 
 ## Unknowns / Risks

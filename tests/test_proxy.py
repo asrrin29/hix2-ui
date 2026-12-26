@@ -34,7 +34,7 @@ class FakeHix2Handler(BaseHTTPRequestHandler):
                 "object": "model",
                 "moe_topk": 8,
             }]}).encode())
-        elif self.path == "/metrics":
+        elif self.path in {"/metrics", "/v1/metrics"}:
             self.reply(
                 b'# TYPE hix2_requests_active gauge\nhix2_requests_active 2\n'
                 b'hix2_gpu_temp_celsius{gpu="0",sensor="edge"} 61.25\n'
@@ -44,7 +44,7 @@ class FakeHix2Handler(BaseHTTPRequestHandler):
                 b'hix2_kv_blocks_total 4\n',
                 "text/plain",
             )
-        elif self.path == "/debug/profile":
+        elif self.path in {"/debug/profile", "/v1/debug/profile"}:
             self.reply(json.dumps({
                 "memory": {"live": {
                     "vram_weights_bytes": 1073741824,
@@ -144,7 +144,7 @@ class ProxyTests(unittest.TestCase):
         self.assertIn('hix2_gpu_temp_celsius{gpu="0",sensor="edge"}', metrics)
         self.assertEqual(
             FakeHix2Handler.requests,
-            [("GET", "/v1/models", "Bearer secret"), ("GET", "/metrics", "Bearer secret")],
+            [("GET", "/v1/models", "Bearer secret"), ("GET", "/v1/metrics", "Bearer secret")],
         )
 
     def test_static_files_are_served_without_directory_traversal(self) -> None:

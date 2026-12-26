@@ -36,7 +36,7 @@ The proxy listens on `127.0.0.1` by default. Use a different host only when the 
 - **Connection** changes the upstream API address without restarting the UI server.
 - **Code blocks** in an answer can be copied, wrapped, downloaded, or previewed when they contain a complete HTML page.
 
-The monitor reads GPU memory, GTT memory, power, temperature, KV-cache usage, expert offload, and weight placement where hix2 exports them. The model's `moe_topk` value describes experts selected per token. It is not a count of experts in VRAM.
+The monitor reads GPU memory, GTT memory, power, temperature, KV-cache usage, expert offload, and weight placement where hix2 exports them. The VRAM graph shows exact used and total bytes for each GPU. Until hix2 exports per-GPU subsystem gauges, KV cache, experts, weights, vision tower, and other memory are marked unavailable. The model's `moe_topk` value describes experts selected per token. It is not a count of experts in VRAM.
 
 ## API proxy
 
@@ -47,8 +47,8 @@ The browser uses same-origin routes so it does not need to handle cross-origin r
 | `GET /v1/models` | `GET /v1/models` |
 | `POST /v1/...` | The corresponding OpenAI-compatible request |
 | `GET /api/models` | `GET /v1/models` |
-| `GET /api/metrics` | `GET /metrics` |
-| `GET /api/profile` | `GET /debug/profile` |
+| `GET /api/metrics` | `GET /v1/metrics` |
+| `GET /api/profile` | `GET /v1/debug/profile` |
 | `POST /api/chat` | `POST /v1/chat/completions` with streaming enabled |
 | `POST /api/chat-nonstream` | `POST /v1/chat/completions` with streaming disabled |
 | `POST /api/config` | Updates the proxy's upstream address and API key |
