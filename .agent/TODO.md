@@ -16,3 +16,7 @@
 14. [x] T14 | Make inference the default full-page tab and move chat to a second tab (closed 2026-12-26: Inference is the default full-page tab; Chat is a separate responsive tab with keyboard navigation)
 15. [x] T15 | Validate tab behavior, proxy compatibility, and responsive layout (closed 2026-12-26: 11 Python, 20 JavaScript, and Chromium tests passed; desktop and 390px mobile rendering checked)
 16. [x] T16 | Commit and push the validated inference-first tab layout (closed 2026-12-26: Commit 0fc0027 pushed to origin/main; no production deployment performed)
+17. [x] T17 | Add model JSON discovery, validation, and process lifecycle management (closed 2026-12-26: JSON discovery, validation, and serialized child-process lifecycle implemented)
+18. [x] T18 | Add startup model config and engine API routes (closed 2026-12-26: Single --model-config startup, engine routes, and HTTP tests implemented)
+19. [x] T19 | Add browser engine controls and lifecycle status (closed 2026-12-26: Browser engine controls and lifecycle status implemented and Chromium-tested)
+20. [x] T20 | Validate lifecycle tests and push the update (closed 2026-12-26: 25 Python, 20 JavaScript, and 1 Chromium test passed; diff check passed; ready for user review, not committed or deployed)

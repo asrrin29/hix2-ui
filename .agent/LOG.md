@@ -282,3 +282,66 @@
      M .agent/SNAPSHOT.md
      M .agent/TODO.md
      M .agent/TODO.md.seq
+
+## 2026-12-26T20:51:18Z
+
+- action: checkpoint (Start managed hix2 engine lifecycle)
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+
+## 2026-12-26T23:15:34Z
+
+- action: closed T17: JSON discovery, validation, and serialized child-process lifecycle implemented
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+     M tests/test_proxy.py
+
+## 2026-12-26T23:15:34Z
+
+- action: closed T18: Single --model-config startup, engine routes, and HTTP tests implemented
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+     M tests/test_proxy.py
+
+## 2026-12-26T23:15:34Z
+
+- action: closed T19: Browser engine controls and lifecycle status implemented and Chromium-tested
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+     M tests/test_proxy.py
+
+## 2026-12-26T23:15:34Z
+
+- action: closed T20: 25 Python, 20 JavaScript, and 1 Chromium test passed; diff check passed; ready for user review, not committed or deployed
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+     M tests/test_proxy.py
+
+## 2026-12-26T23:33:51Z
+
+- action: checkpoint (Published managed-engine commit 7edcd06)
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
