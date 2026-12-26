@@ -77,3 +77,60 @@
      M .agent/LOG.md
      M .agent/SNAPSHOT.md
      M .agent/TODO.md
+
+## 2026-12-26T15:48:47Z
+
+- action: Recorded live production endpoint and manual port decision
+- next: Validate local port changes
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+
+## 2026-12-26T15:49:18Z
+
+- action: closed T10: Saved production URL and manual port decision in memory, README, and STATE
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+
+## 2026-12-26T15:49:18Z
+
+- action: closed T11: UI default and browser test now use 127.0.0.1:8123; hix2 remains 127.0.0.1:8127
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+
+## 2026-12-26T15:49:18Z
+
+- action: closed T12: 11 Python, 16 JavaScript, and Chromium tests passed; production models endpoint returned 200
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+
+## 2026-12-26T15:49:18Z
+
+- action: checkpoint (Validated production port configuration)
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M hix2_proxy.py
+     M tests/browser.test.mjs

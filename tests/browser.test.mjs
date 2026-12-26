@@ -4,7 +4,7 @@ import test from "node:test";
 
 const playwright = "/home/user/prizerebel/node_modules/playwright/index.mjs";
 const chromiumPath = "/home/user/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome";
-const server = process.env.HIX2_UI_TEST_URL || "http://127.0.0.1:8081";
+const server = process.env.HIX2_UI_TEST_URL || "http://127.0.0.1:8123";
 
 test("browser renders chat, model metadata, and inference measurements", {skip: !existsSync(playwright) || !existsSync(chromiumPath) ? "Playwright Chromium is not installed" : false}, async (t) => {
   const {chromium} = await import(playwright);

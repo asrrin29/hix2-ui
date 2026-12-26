@@ -4,17 +4,17 @@
 Provide a local browser interface for hix2 with streamed chat, model selection, conversation history, and inference metrics. Publish the complete project as a private GitHub repository with a README and compatible derivative licenses.
 
 ## Phase
-phase: 4
-name: validate
+phase: 5
+name: production-ports
 status: active
 
 ## Next Best Action
-- Run complete validation and publish
+- Validate local port changes
 ## Decisions
 - 2026-12-25 - Use a Python standard-library HTTP proxy and static browser UI - no runtime package installation is required.
 - 2026-12-25 - Retain selected Project Maya browser modules under their MIT license - the Markdown renderer and Preact bundle are derivative works.
 - 2026-12-25 - Use hix2 Apache License 2.0 for the new UI code - hix2 and the new proxy use the same license.
-- 2026-12-26 - Use hix2 API port 8127 - the user explicitly selected this port in earlier chats.
+- 2026-12-26 - Use hix2 API port 8127 and hix2-ui port 8123 for the user's manual production-server installation - the user selected these ports to replace the temporary 8081 UI port.
 - 2026-12-25 - Use GitHub for this open-source project and keep the repository private temporarily - the user requested a private upload.
 - 2026-12-25 - Self-close htm void elements in browser templates - htm otherwise treats following markup as input children and drops the rest of the app.
 - 2026-12-26 - Use profile phase timings before request and counter estimates - hix2 exports separate prefill and decode windows.
@@ -26,11 +26,11 @@ status: active
 - Python: 11 tests passed with `HIX2_UI_QUIET=1 python3 -m unittest discover -s tests -p 'test_*.py'`.
 - JavaScript: 16 tests passed with `node --test tests/*.test.js`.
 - Chromium: model switching, streamed chat, telemetry values, and settings dialog passed with mocked API responses.
-- GitHub repository `asrrin29/hix2-ui` exists at `origin/main` commit `c2b3a1a`.
+- GitHub repository `asrrin29/hix2-ui` exists at `origin/main` commit `d0fc858`.
 
 ## Unknowns / Risks
-- A real hix2 process is not running in this environment; validation uses a fake OpenAI-compatible server and mocked browser responses.
-- The browser test requires the local Playwright installation and a UI server on port 8081.
+- The production server has not yet been manually reinstalled with hix2 on port 8127 and hix2-ui on port 8123.
+- The browser test requires the local Playwright installation and a UI server on port 8123.
 
 ## Resume Protocol
 Run `bash "$HOME/.agents/skills/session-resume/scripts/session.sh" --root /home/user/hix2-ui status`.

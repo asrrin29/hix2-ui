@@ -18,12 +18,12 @@ Start hix2 on port `8127`, then start the UI server.
 python3 hix2_proxy.py --hix2-url http://127.0.0.1:8127/v1
 ```
 
-Open `http://127.0.0.1:8081` in the browser. Use the **Connection** dialog to change the hix2 address or supply an API key. The address can also be set with `HIX2_URL`, and the key with `HIX2_API_KEY`.
+Open `http://127.0.0.1:8123` in the browser. Use the **Connection** dialog to change the hix2 address or supply an API key. The address can also be set with `HIX2_URL`, and the key with `HIX2_API_KEY`.
 
 ```bash
 HIX2_URL=http://127.0.0.1:8127/v1 \
 HIX2_API_KEY=optional-key \
-python3 hix2_proxy.py --host 127.0.0.1 --port 8081
+python3 hix2_proxy.py --host 127.0.0.1 --port 8123
 ```
 
 The proxy listens on `127.0.0.1` by default. Use a different host only when the UI should be reachable from another machine or container.
@@ -68,7 +68,7 @@ node --test tests/*.test.js
 
 The Python tests start a fake hix2 server. They do not need a GPU or a model download. The JavaScript tests cover stream parsing, Markdown escaping, code formatting, phase rates, and telemetry formatting.
 
-The optional browser test also needs Playwright Chromium and a UI server on port `8081`. Set `HIX2_UI_TEST_URL` if the server uses another address. The test uses mocked API responses and checks chat, model metadata, telemetry, and the settings dialog.
+The optional browser test also needs Playwright Chromium and a UI server on port `8123`. Set `HIX2_UI_TEST_URL` if the server uses another address. The test uses mocked API responses and checks chat, model metadata, telemetry, and the settings dialog.
 
 ```bash
 python3 hix2_proxy.py &

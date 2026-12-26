@@ -344,7 +344,7 @@ def make_server(host: str, port: int, base_url: str, api_key: str) -> ThreadingH
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the hix2 browser interface.")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8081)
+    parser.add_argument("--port", type=int, default=8123)
     parser.add_argument("--hix2-url", default=os.environ.get("HIX2_URL", DEFAULT_HIX2_URL))
     parser.add_argument("--api-key", default=os.environ.get("HIX2_API_KEY", ""))
     args = parser.parse_args()
