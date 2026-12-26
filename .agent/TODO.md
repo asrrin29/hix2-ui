@@ -15,3 +15,4 @@
 13. [x] T13 | Add the UI-only per-GPU VRAM allocation graph and unavailable subsystem values (closed 2026-12-26: Exact used and total VRAM for each GPU, five unavailable subsystem rows, and all test suites passed)
 14. [x] T14 | Make inference the default full-page tab and move chat to a second tab (closed 2026-12-26: Inference is the default full-page tab; Chat is a separate responsive tab with keyboard navigation)
 15. [x] T15 | Validate tab behavior, proxy compatibility, and responsive layout (closed 2026-12-26: 11 Python, 20 JavaScript, and Chromium tests passed; desktop and 390px mobile rendering checked)
+16. [x] T16 | Commit and push the validated inference-first tab layout (closed 2026-12-26: Commit 0fc0027 pushed to origin/main; no production deployment performed)

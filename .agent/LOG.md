@@ -267,3 +267,18 @@
      M README.md
      M tests/browser.test.mjs
      M tests/rates.test.js
+
+## 2026-12-26T19:55:06Z
+
+- action: closed T16: Commit 0fc0027 pushed to origin/main; no production deployment performed
+     M .agent/LOG.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+
+## 2026-12-26T19:55:31Z
+
+- action: checkpoint (Published inference-first tabs at 0fc0027)
+     M .agent/LOG.md
+     M .agent/SNAPSHOT.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
