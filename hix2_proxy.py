@@ -16,7 +16,7 @@ from typing import Any
 from urllib import error, parse, request
 
 STATIC_ROOT = Path(__file__).resolve().parent / "web"
-DEFAULT_HIX2_URL = "http://127.0.0.1:8000/v1"
+DEFAULT_HIX2_URL = "http://127.0.0.1:8127/v1"
 MAX_BODY_BYTES = 8 * 1024 * 1024
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -75,23 +75,22 @@ def relay_response(
     body: bytes = b"",
     api_key: str = "",
     timeout: float = 120.0,
+    stream: bool = False,
 ) -> tuple[int, str, bytes]:
-    """Relay one API request and return status, content type, and body.
-
-    Non-streaming responses are read completely. Streaming responses are read
-    by the caller through ``relay_stream`` so text reaches the browser as it is
-    generated.
-    """
+    """Relay one buffered API request and preserve its status and content type."""
     if path == "/chat":
         upstream_path = "/chat/completions"
     else:
         upstream_path = path
-    if upstream_path == "/metrics":
+    if upstream_path in {"/metrics", "/debug/profile"}:
         parsed = parse.urlsplit(base_url)
-        url = parse.urlunsplit((parsed.scheme, parsed.netloc, "/metrics", "", ""))
+        url = parse.urlunsplit((parsed.scheme, parsed.netloc, upstream_path, "", ""))
     else:
         url = f"{base_url}{upstream_path}"
-    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    headers = {
+        "Accept": "text/event-stream" if stream else "application/json",
+        "Content-Type": "application/json",
+    }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     req = request.Request(url, data=body or None, headers=headers, method="POST" if body else "GET")
@@ -121,20 +120,21 @@ def relay_response(
 
 def relay_stream(
     base_url: str,
-    body: dict[str, Any],
+    body: dict[str, Any] | bytes,
     *,
+    path: str = "/chat/completions",
     api_key: str = "",
     timeout: float = 120.0,
 ) -> Iterator[bytes]:
     """Yield hix2 SSE events as they arrive, including partial network chunks."""
-    url = f"{base_url}/chat/completions"
+    url = f"{base_url}{path}"
     headers = {
         "Accept": "text/event-stream",
         "Content-Type": "application/json",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    payload = json.dumps(body).encode("utf-8")
+    payload = json.dumps(body).encode("utf-8") if isinstance(body, dict) else body
     req = request.Request(url, data=payload, headers=headers, method="POST")
     try:
         with request.urlopen(req, timeout=timeout) as response:
@@ -182,18 +182,33 @@ class UIRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = parse.urlsplit(self.path).path
+        if path.startswith("/v1/"):
+            status, content_type, body = relay_response(
+                self.base_url, path[3:], api_key=self.api_key
+            )
+            self.send_bytes(status, content_type, body)
+            return
         if path == "/api/models":
             status, content_type, body = relay_response(
                 self.base_url, "/models", api_key=self.api_key
             )
             self.send_bytes(status, content_type, body)
             return
-        if path == "/api/metrics":
+        if path in {"/api/metrics", "/api/profile"}:
+            upstream_path = "/metrics" if path == "/api/metrics" else "/debug/profile"
             status, content_type, body = relay_response(
-                self.base_url, "/metrics", api_key=self.api_key
+                self.base_url, upstream_path, api_key=self.api_key
             )
             if status != 200:
                 self.send_bytes(status, content_type, body)
+                return
+            if path == "/api/profile":
+                try:
+                    profile = json.loads(body)
+                except ValueError:
+                    self.send_json(502, {"error": "hix2 returned an invalid profile."})
+                    return
+                self.send_json(200, profile)
                 return
             metrics = parse_metrics(body.decode("utf-8", errors="replace"))
             self.send_json(200, metrics)
@@ -205,6 +220,9 @@ class UIRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = parse.urlsplit(self.path).path
+        if path.startswith("/v1/"):
+            self.forward_external_post(path)
+            return
         if path not in {"/api/chat", "/api/chat-nonstream", "/api/config"}:
             self.send_json(404, {"error": "Unknown UI API route."})
             return
@@ -259,6 +277,44 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         for chunk in relay_stream(self.base_url, body, api_key=self.api_key):
             self.wfile.write(chunk)
             self.wfile.flush()
+
+    def forward_external_post(self, path: str) -> None:
+        """Forward an external OpenAI-compatible request without changing its body."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self.send_json(413, {"error": "The request is empty or too large."})
+            return
+        body = self.rfile.read(length)
+        is_stream = False
+        try:
+            payload = json.loads(body)
+            is_stream = isinstance(payload, dict) and payload.get("stream") is True
+        except ValueError:
+            pass
+        if is_stream:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            payload = json.loads(body)
+            for chunk in relay_stream(
+                self.base_url, payload, path=path[3:], api_key=self.api_key
+            ):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+            return
+        status, content_type, response_body = relay_response(
+            self.base_url,
+            path[3:],
+            body=body,
+            api_key=self.api_key,
+        )
+        self.send_bytes(status, content_type, response_body)
 
     def serve_static(self, path: str) -> None:
         relative = "index.html" if path in {"", "/"} else path.lstrip("/")

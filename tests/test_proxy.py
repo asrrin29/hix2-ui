@@ -14,28 +14,51 @@ import hix2_proxy
 
 class FakeHix2Handler(BaseHTTPRequestHandler):
     requests: list[tuple[str, str, str]] = []
+    bodies: list[dict] = []
 
     def log_message(self, format: str, *args) -> None:
         pass
 
     def reply(self, body: bytes, content_type: str = "application/json") -> None:
         self.send_response(200)
-        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Type", content_type)
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
         type(self).requests.append((self.command, self.path, self.headers.get("Authorization", "")))
         if self.path == "/v1/models":
-            self.reply(json.dumps({"data": [{"id": "test-model", "object": "model"}]}).encode())
+            self.reply(json.dumps({"data": [{
+                "id": "test-model",
+                "object": "model",
+                "moe_topk": 8,
+            }]}).encode())
         elif self.path == "/metrics":
             self.reply(
                 b'# TYPE hix2_requests_active gauge\nhix2_requests_active 2\n'
                 b'hix2_gpu_temp_celsius{gpu="0",sensor="edge"} 61.25\n'
-                b'malformed sample\n',
+                b'hix2_gpu_vram_used_bytes{gpu="0"} 1073741824\n'
+                b'hix2_gpu_vram_total_bytes{gpu="0"} 8589934592\n'
+                b'hix2_kv_blocks_free 2\n'
+                b'hix2_kv_blocks_total 4\n',
                 "text/plain",
             )
+        elif self.path == "/debug/profile":
+            self.reply(json.dumps({
+                "memory": {"live": {
+                    "vram_weights_bytes": 1073741824,
+                    "vram_kv_bytes": 2048,
+                    "vram_kv_active_bytes": 1024,
+                }},
+                "requests": [{
+                    "active": False,
+                    "uncached_tokens": 60,
+                    "output_tokens": 20,
+                    "prefill_ms": 2000,
+                    "decode_ms": 1000,
+                }],
+            }).encode())
         else:
             self.send_error(404)
 
@@ -43,8 +66,15 @@ class FakeHix2Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length))
         type(self).requests.append((self.command, self.path, self.headers.get("Authorization", "")))
-        if self.path not in {"/v1/chat/completions", "/v1/chat"}:
+        type(self).bodies.append(body)
+        if self.path not in {"/v1/chat/completions", "/v1/chat", "/v1/completions", "/v1/messages"}:
             self.send_error(404)
+            return
+        if body.get("stream") is not True:
+            self.reply(json.dumps({
+                "choices": [{"message": {"role": "assistant", "content": "Hello world"}}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2},
+            }).encode())
             return
         chunks = [
             b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
@@ -83,6 +113,7 @@ class ProxyTests(unittest.TestCase):
 
     def setUp(self) -> None:
         FakeHix2Handler.requests.clear()
+        FakeHix2Handler.bodies.clear()
         handler = self.ui.RequestHandlerClass
         handler.base_url = f"http://127.0.0.1:{self.fake.server_port}/v1"
         handler.api_key = "secret"
@@ -128,13 +159,49 @@ class ProxyTests(unittest.TestCase):
             self.get("/%2e%2e/hix2_proxy.py")
         self.assertIn("404", str(raised.exception))
 
+    def test_external_api_forwards_models_and_non_streaming_chat(self) -> None:
+        status, _, body = self.get("/v1/models")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["data"][0]["id"], "test-model")
+        value = {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]}
+        status, content_type, body = self.post("/v1/chat/completions", value)
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        self.assertIn(b"Hello world", body)
+        self.assertEqual(json.loads(body)["usage"]["completion_tokens"], 2)
+        self.assertEqual(FakeHix2Handler.requests[-1][1], "/v1/chat/completions")
+        self.assertEqual(FakeHix2Handler.requests[-1][2], "Bearer secret")
+
+    def test_external_api_forwards_streaming_chat(self) -> None:
+        value = {
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "Hi"}],
+            "stream": True,
+        }
+        status, content_type, body = self.post("/v1/chat/completions", value)
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "text/event-stream")
+        self.assertIn(b"Hello", body)
+        self.assertIn(b"completion_tokens", body)
+        self.assertEqual(FakeHix2Handler.requests[-1][1], "/v1/chat/completions")
+        self.assertEqual(FakeHix2Handler.requests[-1][2], "Bearer secret")
+
+    def test_profile_is_forwarded_when_available(self) -> None:
+        status, content_type, body = self.get("/api/profile")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "application/json")
+        profile = json.loads(body)
+        self.assertEqual(profile["memory"]["live"]["vram_kv_active_bytes"], 1024)
+        self.assertEqual(profile["requests"][0]["decode_ms"], 1000)
+
     def test_non_streaming_chat_forwards_messages_and_key(self) -> None:
         value = {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]}
         status, _, body = self.post("/api/chat-nonstream", value)
         self.assertEqual(status, 200)
-        self.assertIn(b"Hello", body)
+        self.assertIn(b"Hello world", body)
         self.assertEqual(FakeHix2Handler.requests[-1][1], "/v1/chat/completions")
         self.assertEqual(FakeHix2Handler.requests[-1][2], "Bearer secret")
+        self.assertFalse(FakeHix2Handler.bodies[-1]["stream"])
 
     def test_streaming_chat_preserves_sse_and_usage(self) -> None:
         value = {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]}
@@ -145,6 +212,7 @@ class ProxyTests(unittest.TestCase):
         self.assertIn('"content":"Hello"', text)
         self.assertIn('"completion_tokens":2', text)
         self.assertTrue(text.endswith("data: [DONE]\n\n"))
+        self.assertTrue(FakeHix2Handler.bodies[-1]["stream_options"]["include_usage"])
 
     def test_configuration_validation_and_update(self) -> None:
         status, _, body = self.post(
@@ -169,9 +237,9 @@ class ProxyTests(unittest.TestCase):
             '# comment\nhix2_requests_active 1\nhix2_requests_active 3\n'
             'hix2_http_errors_total{code="400"} 2.5e1\ninvalid\n'
         )
-        self.assertEqual(metrics["hix2_requests_active"], 3)
         self.assertEqual(metrics['hix2_http_errors_total{code="400"}'], 25)
         self.assertEqual(len(metrics), 2)
+        self.assertEqual(metrics["hix2_requests_active"], 3)
 
     def test_unreachable_hix2_returns_descriptive_502(self) -> None:
         status, content_type, body = hix2_proxy.relay_response(

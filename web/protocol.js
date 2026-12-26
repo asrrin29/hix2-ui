@@ -56,8 +56,8 @@ export function extractDelta(chunk) {
   };
 }
 
-export function formatNumber(value, maximumFractionDigits = 0) {
+export function formatNumber(value, maximumFractionDigits = 0, minimumFractionDigits = 0) {
   return value == null || !Number.isFinite(value)
     ? "—"
-    : Number(value).toLocaleString(undefined, {maximumFractionDigits});
+    : Number(value).toLocaleString(undefined, {maximumFractionDigits, minimumFractionDigits});
 }

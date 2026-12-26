@@ -6,3 +6,6 @@
 4. [x] T04 | Add README and license notices, then upload hix2-ui as a private GitHub repository (closed 2026-12-25: README.md and derivative notices are on GitHub)
 5. [x] T05 | Rebuild the browser layout to follow Project Maya (closed 2026-12-25: retained the three-panel Maya-derived layout and repaired htm void-element parsing)
 6. [x] T06 | Publish the validated project as a private GitHub repository (closed 2026-12-25: asrrin29/hix2-ui main at bfed5fb, private=true)
+7. [x] T07 | Add decode, prefill, and telemetry repairs (closed 2026-12-26: 11 Python, 16 JavaScript, and Chromium tests passed)
+8. [x] T08 | Validate documentation and all test suites (closed 2026-12-26: README and session state updated; git diff --check passed)
+9. [ ] T09 | Commit and push the validated project

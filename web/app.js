@@ -1,6 +1,8 @@
 import {html, render, useEffect, useRef, useState} from "./maya/preact.js";
 import {onCodeClick, streamingMarkdown} from "./maya/md.js";
-import {extractDelta, formatNumber, readEventStream} from "./protocol.js";
+import {extractDelta, readEventStream} from "./protocol.js";
+import {counterRates, mergeRates, profileRates, requestRates} from "./rates.js";
+import {deriveTelemetry} from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = "hix2-ui.v1";
@@ -8,7 +10,7 @@ const defaultState = () => ({
   chats: [],
   activeChat: null,
   model: "",
-  endpoint: "http://127.0.0.1:8000/v1",
+  endpoint: "http://127.0.0.1:8127/v1",
   apiKey: "",
 });
 
@@ -87,41 +89,17 @@ function Chat({state, dispatch}) {
     </form></section>`;
 }
 
-function Telemetry({metrics, online}) {
-  const kvFree = metrics["hix2_kv_blocks_free"];
-  const kvTotal = metrics["hix2_kv_blocks_total"];
-  const active = metrics["hix2_requests_active"];
-  const waiting = metrics["hix2_requests_waiting"];
-  const prefixSaved = metrics["hix2_prefill_tokens_saved_total"];
-  const prefixComputed = metrics["hix2_prefill_tokens_computed_total"];
-  const prefixTotal = (prefixSaved || 0) + (prefixComputed || 0);
-  const prefixRate = prefixTotal ? prefixSaved / prefixTotal : null;
-  const proposed = metrics["hix2_spec_proposed_total"];
-  const accepted = metrics["hix2_spec_accepted_total"];
-  const draft = proposed ? accepted / proposed : null;
-  const temperatures = Object.entries(metrics)
-    .filter(([name]) => name.startsWith("hix2_gpu_temp_celsius{"))
-    .map(([, value]) => value);
+function Telemetry({telemetry, model}) {
+  const values = deriveTelemetry(telemetry, model);
   useEffect(() => {
-    const setText = (id, value) => { const element = $(id); if (element) element.textContent = value; };
-    setText("metric-active", formatNumber(active));
-    setText("metric-waiting", formatNumber(waiting));
-    setText("metric-kv", kvTotal ? formatNumber((1 - (kvFree || 0) / kvTotal) * 100) + "%" : "—");
-    setText("metric-kv-detail", kvTotal ? `${formatNumber(kvFree)} free / ${formatNumber(kvTotal)} blocks` : "blocks free / total");
-    setText("metric-prefix", prefixRate == null ? "—" : formatNumber(prefixRate * 100, 1) + "%");
-    setText("metric-draft", draft == null ? "—" : formatNumber(draft * 100, 1) + "%");
-    setText("metric-temperature", temperatures.length ? `${formatNumber(Math.max(...temperatures), 1)} °C` : "—");
-    setText("metric-tp", formatNumber(metrics["hix2_tp_world_size"]));
-    setText("metric-steps", formatNumber(metrics["hix2_decode_steps_total"]));
-    setText("metric-completed", formatNumber(metrics["hix2_requests_completed_total"]));
-    const steps = metrics["hix2_decode_steps_total"];
-    const tokensPerStep = steps ? (metrics["hix2_spec_accepted_total"] || 0) / steps : null;
-    setText("metric-tokens-step", formatNumber(tokensPerStep, 2));
+    for (const [key, value] of Object.entries(values)) {
+      const element = $(`metric-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`).replaceAll("_", "-")}`);
+      if (element) element.textContent = value;
+    }
     const monitorState = $("monitor-state");
-    monitorState.textContent = online ? "Live" : "Waiting";
-    monitorState.classList.toggle("is-live", online);
-    $("monitor-note").textContent = online ? "Metrics refresh every two seconds." : "Metrics update when hix2 is available.";
-  }, [metrics, online]);
+    monitorState.textContent = telemetry.online ? "Live" : "Waiting";
+    monitorState.classList.toggle("is-live", telemetry.online);
+  }, [telemetry, model]);
   return null;
 }
 
@@ -138,8 +116,10 @@ function History({state, dispatch}) {
 
 function App() {
   const [state, setState] = useState(loadState());
-  const [metrics, setMetrics] = useState({});
-  const [online, setOnline] = useState(false);
+  const [telemetry, setTelemetry] = useState({metrics: {}, profile: null, rates: {}, online: false});
+  const previousMetricsRef = useRef(null);
+  const previousMetricsAtRef = useRef(null);
+  const requestRatesRef = useRef(null);
   const abortRef = useRef(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -153,29 +133,53 @@ function App() {
 
   useEffect(() => {
     let active = true;
+    previousMetricsRef.current = null;
+    previousMetricsAtRef.current = null;
     async function refresh() {
+      const now = performance.now() / 1000;
       try {
-        const [modelResponse, metricResponse] = await Promise.all([fetch("/api/models"), fetch("/api/metrics")]);
+        const [modelResponse, metricResponse, profileResponse] = await Promise.all([
+          fetch("/api/models"), fetch("/api/metrics"), fetch("/api/profile"),
+        ]);
         if (!active) return;
-        setOnline(modelResponse.ok && metricResponse.ok);
+        const online = modelResponse.ok && metricResponse.ok;
         $("connection-label").textContent = modelResponse.ok ? "Connected to hix2" : "hix2 unavailable";
         $("status-dot").className = `status-dot ${modelResponse.ok ? "is-online" : "is-offline"}`;
+        let model = null;
         if (modelResponse.ok) {
           const data = await modelResponse.json();
-          const models = (data.data || []).map((item) => item.id).filter(Boolean);
-          setState((previous) => ({...previous, models, model: models.includes(previous.model) ? previous.model : models[0] || ""}));
+          const metadata = (data.data || []).filter((item) => item?.id);
+          const models = metadata.map((item) => item.id);
+          model = metadata.find((item) => item.id === state.model) || metadata[0] || null;
+          setState((previous) => ({
+            ...previous,
+            models,
+            model: models.includes(previous.model) ? previous.model : models[0] || "",
+          }));
         } else {
           setState((previous) => ({...previous, models: [], model: ""}));
         }
-        if (metricResponse.ok) setMetrics(await metricResponse.json());
+        const metrics = metricResponse.ok ? await metricResponse.json() : {};
+        const profileData = profileResponse.ok ? await profileResponse.json() : null;
+        const previous = previousMetricsRef.current;
+        const previousAt = previousMetricsAtRef.current;
+        const counter = previous && previousAt !== null
+          ? counterRates(previous, metrics, previousAt, now)
+          : {decode_tok_s: null, prefill_tok_s: null, decode_window_s: null, prefill_window_s: null, decode_source: null, prefill_source: null};
+        const profile = profileRates(profileData);
+        const request = requestRatesRef.current;
+        const rates = mergeRates(mergeRates(counter, profile), request);
+        previousMetricsRef.current = metrics;
+        previousMetricsAtRef.current = now;
+        setTelemetry({metrics, profile: profileData, rates, online, model});
       } catch {
-        if (active) setOnline(false);
+        if (active) setTelemetry((previous) => ({...previous, online: false}));
       }
     }
     refresh();
     const timer = setInterval(refresh, 2000);
     return () => { active = false; clearInterval(timer); };
-  }, [state.endpoint, state.apiKey]);
+  }, [state.endpoint, state.apiKey, state.model]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -218,12 +222,19 @@ function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     const current = stateRef.current;
+    const startedAt = performance.now() / 1000;
     const history = chat.messages.slice(0, -1).map(({role, text}) => ({role, content: text}));
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({model: current.model, messages: history, stream: true, max_tokens: 512}),
+        body: JSON.stringify({
+          model: current.model,
+          messages: history,
+          stream: true,
+          max_tokens: 512,
+          stream_options: {include_usage: true},
+        }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -234,8 +245,12 @@ function App() {
         } catch { /* Keep the HTTP status when the response is not JSON. */ }
         throw new Error(message);
       }
+      let usage = null;
+      let firstTokenAt = null;
       await readEventStream(response, (chunk) => {
         const delta = extractDelta(chunk);
+        if (firstTokenAt === null && delta.text) firstTokenAt = performance.now() / 1000;
+        if (delta.usage) usage = delta.usage;
         setState((previous) => ({
           ...previous,
           chats: previous.chats.map((item) => item.id === chat.id ? {
@@ -250,6 +265,9 @@ function App() {
           } : item),
         }));
       });
+      requestRatesRef.current = requestRates(
+        usage, startedAt, firstTokenAt, performance.now() / 1000,
+      );
       setState((previous) => ({
         ...previous,
         chats: previous.chats.map((item) => item.id === chat.id ? {
@@ -311,13 +329,28 @@ function App() {
       <aside class="telemetry-panel" aria-label="Inference monitor">
         <div class="panel-heading"><div><p class="eyebrow">Live monitor</p><h2>Inference</h2></div><span id="monitor-state" class="monitor-state">Waiting</span></div>
         <div class="telemetry-grid">
-          ${[["metric-active", "Active", "requests running"], ["metric-waiting", "Waiting", "requests queued"], ["metric-kv", "KV cache", "blocks free / total"], ["metric-prefix", "Prefix cache", "saved prompt tokens"], ["metric-draft", "Draft acceptance", "speculative decoding"], ["metric-temperature", "GPU temperature", "latest reading"]].map(([id, label, detail]) => html`<div class="metric"><span>${label}</span><strong id=${id}>—</strong><small id=${id === "metric-kv" ? "metric-kv-detail" : ""}>${detail}</small></div>`)}
+          ${[
+            ["active", "Active", "requests running"],
+            ["waiting", "Waiting", "requests queued"],
+            ["decode", "Decode", "tok/s"],
+            ["prefill", "Prefill", "tok/s"],
+            ["vram", "VRAM", "used / total"],
+            ["kv", "KV cache", "used blocks"],
+            ["experts", "Experts in VRAM", "not exported"],
+            ["weights", "Weights", "placement"],
+            ["moe", "MoE in VRAM", "offload"],
+            ["temperature", "GPU temperature", "hottest sensor"],
+          ].map(([key, label, detail]) => html`<div class="metric"><span>${label}</span><strong id=${`metric-${key}`}>—</strong><small id=${`metric-${key}-detail`}>${detail}</small></div>`)}
         </div>
         <div class="telemetry-details">
-          ${[["metric-tp", "Tensor parallel"], ["metric-steps", "Decode steps"], ["metric-completed", "Completed"], ["metric-tokens-step", "Tok / step"]].map(([id, label]) => html`<div><span>${label}</span><strong id=${id}>—</strong></div>`)}
+          ${[
+            ["tp", "Tensor parallel"], ["steps", "Decode steps"], ["completed", "Completed"],
+            ["tokens-step", "Tok / step"], ["gtt", "GTT memory"], ["power", "GPU power"],
+            ["kv-vram", "KV in VRAM"], ["moe-ram", "MoE in RAM"], ["moe-disk", "KV on disk"],
+          ].map(([key, label]) => html`<div><span>${label}</span><strong id=${`metric-${key}`}>—</strong></div>`)}
         </div>
         <div class="monitor-note"><span class="local-indicator"></span><p id="monitor-note">Metrics update when hix2 is available.</p></div>
-        <${Telemetry} metrics=${metrics} online=${online}/>
+        <${Telemetry} telemetry=${telemetry} model=${telemetry.model}/>
       </aside>
     </main>
     <dialog id="settings-dialog" class="settings-dialog">

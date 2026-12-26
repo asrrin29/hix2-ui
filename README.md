@@ -12,16 +12,16 @@ The UI server uses only the Python standard library. The browser modules, includ
 
 ## Start
 
-Start hix2 first. Its default HTTP port is `8000`.
+Start hix2 on port `8127`, then start the UI server.
 
 ```bash
-python3 hix2_proxy.py --hix2-url http://127.0.0.1:8000/v1
+python3 hix2_proxy.py --hix2-url http://127.0.0.1:8127/v1
 ```
 
 Open `http://127.0.0.1:8081` in the browser. Use the **Connection** dialog to change the hix2 address or supply an API key. The address can also be set with `HIX2_URL`, and the key with `HIX2_API_KEY`.
 
 ```bash
-HIX2_URL=http://127.0.0.1:8000/v1 \
+HIX2_URL=http://127.0.0.1:8127/v1 \
 HIX2_API_KEY=optional-key \
 python3 hix2_proxy.py --host 127.0.0.1 --port 8081
 ```
@@ -32,8 +32,11 @@ The proxy listens on `127.0.0.1` by default. Use a different host only when the 
 
 - **Conversations** are saved in the browser's local storage. They are not sent to a database.
 - **Inference** reads hix2's Prometheus metrics every two seconds. Metrics that hix2 does not export remain unavailable.
+- **Decode and prefill rates** use hix2's profile timings when profiling is enabled. Request timings and metric deltas provide fallbacks.
 - **Connection** changes the upstream API address without restarting the UI server.
 - **Code blocks** in an answer can be copied, wrapped, downloaded, or previewed when they contain a complete HTML page.
+
+The monitor reads GPU memory, GTT memory, power, temperature, KV-cache usage, expert offload, and weight placement where hix2 exports them. The model's `moe_topk` value describes experts selected per token. It is not a count of experts in VRAM.
 
 ## API proxy
 
@@ -41,26 +44,31 @@ The browser uses same-origin routes so it does not need to handle cross-origin r
 
 | UI route | hix2 route |
 | --- | --- |
+| `GET /v1/models` | `GET /v1/models` |
+| `POST /v1/...` | The corresponding OpenAI-compatible request |
 | `GET /api/models` | `GET /v1/models` |
 | `GET /api/metrics` | `GET /metrics` |
+| `GET /api/profile` | `GET /debug/profile` |
 | `POST /api/chat` | `POST /v1/chat/completions` with streaming enabled |
 | `POST /api/chat-nonstream` | `POST /v1/chat/completions` with streaming disabled |
 | `POST /api/config` | Updates the proxy's upstream address and API key |
 
-The proxy converts hix2's Prometheus text metrics to a JSON object. The browser reads the streamed server-sent events and renders their text deltas.
+External `/v1` requests preserve their request bodies and response formats. Buffered responses are forwarded directly. Streaming responses are forwarded as server-sent events. The proxy converts hix2's Prometheus text metrics to a JSON object. The browser reads the streamed server-sent events and renders their text deltas.
+
+The profile endpoint requires hix2 to be started with `--profile`. Without that option, profile-dependent fields remain unavailable and the metric-based fallbacks are used.
 
 ## Tests
 
 Run the Python and JavaScript tests with the installed runtimes.
 
 ```bash
-python3 -m unittest discover -s tests -p 'test_*.py' -v
+HIX2_UI_QUIET=1 python3 -m unittest discover -s tests -p 'test_*.py' -v
 node --test tests/*.test.js
 ```
 
-The Python tests start a fake hix2 server. They do not need a GPU or a model download. The JavaScript tests cover stream parsing, Markdown escaping, and code formatting.
+The Python tests start a fake hix2 server. They do not need a GPU or a model download. The JavaScript tests cover stream parsing, Markdown escaping, code formatting, phase rates, and telemetry formatting.
 
-The optional browser test also needs Playwright Chromium and a UI server on port `8081`. Set `HIX2_UI_TEST_URL` if the server uses another address. The test uses mocked API responses and checks chat, model selection, and the settings dialog.
+The optional browser test also needs Playwright Chromium and a UI server on port `8081`. Set `HIX2_UI_TEST_URL` if the server uses another address. The test uses mocked API responses and checks chat, model metadata, telemetry, and the settings dialog.
 
 ```bash
 python3 hix2_proxy.py &
@@ -74,9 +82,11 @@ hix2_proxy.py          Standard-library HTTP server and hix2 proxy
 web/index.html         Initial page structure
 web/app.js             Browser interface and conversation state
 web/app.css            Responsive interface styles
-web/protocol.js        Server-sent event parsing
+web/protocol.js        Server-sent event parsing and number formatting
+web/rates.js           Profile, request, and counter rate calculations
+web/telemetry.js       Telemetry formatting and unavailable-value handling
 web/maya/              Maya-derived rendering modules and local assets
-tests/                 Proxy and browser protocol tests
+tests/                 Proxy, rate, protocol, and browser tests
 .agent/                Session resume state
 ```
 
