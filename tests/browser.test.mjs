@@ -128,6 +128,10 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
   assert.equal(await page.locator("#metric-kv").innerText(), "50.0%");
   assert.equal(await page.locator("#metric-kv-detail").innerText(), "2 / 4 blocks");
   assert.equal(await page.locator("link[rel=icon]").getAttribute("href"), "favicon.svg");
+  const favicon = await (await page.request.get(new URL("favicon.svg", server).href)).text();
+  assert.match(favicon, /<title id="title">hix2<\/title>/);
+  assert.match(favicon, /<path d="M21 18v28M43 18v28M21 32h22"/);
+  assert.doesNotMatch(favicon, /M32 17v15l10 6/);
   assert.equal(await page.locator("#metric-experts").innerText(), "—");
   assert.match(await page.locator("#metric-experts-detail").innerText(), /8 \/ token/);
   await page.locator("#model-select").selectOption("other-model");
