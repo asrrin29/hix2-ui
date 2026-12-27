@@ -41,6 +41,84 @@ class ProcessHandle:
     ready: bool = False
 
 
+def resolve_model_spec(model: str, config_path: Path) -> str:
+    """Resolve local model paths against the JSON file and preserve repository IDs."""
+    if model.startswith("hf://"):
+        return model
+    expanded = Path(model).expanduser()
+    if expanded.is_absolute():
+        return str(expanded.resolve())
+    if model.startswith(("./", "../")) or model.endswith(".hix2pack"):
+        return str((config_path.parent / expanded).resolve())
+    candidate = config_path.parent / expanded
+    if candidate.exists():
+        return str(candidate.resolve())
+    return model
+
+
+def resolve_path(value: str, config_path: Path) -> str:
+    """Resolve a filesystem path relative to the model JSON file."""
+    expanded = Path(value).expanduser()
+    if expanded.is_absolute():
+        return str(expanded.resolve())
+    return str((config_path.parent / expanded).resolve())
+
+
+PATH_VALUE_OPTIONS = frozenset({
+    "--cache-dir",
+    "--hsaco-dir",
+    "--tokenizer",
+    "--spill-dir",
+    "--moe-ssd-cache",
+    "--tune-cache-dir",
+    "--solospec-adapter",
+    "--spotlight-head",
+    "--steer-file",
+})
+
+MODEL_VALUE_OPTIONS = frozenset({"--mtp-model", "--dflash2-model"})
+
+
+def resolve_engine_flags(flags: tuple[str, ...], config_path: Path) -> tuple[str, ...]:
+    """Anchor hix2 serve path options to the model JSON directory."""
+    resolved: list[str] = []
+    index = 0
+    while index < len(flags):
+        flag = flags[index]
+        name, separator, value = flag.partition("=")
+        if name not in PATH_VALUE_OPTIONS | MODEL_VALUE_OPTIONS:
+            resolved.append(flag)
+            index += 1
+            continue
+        resolver = resolve_model_spec if name in MODEL_VALUE_OPTIONS else resolve_path
+        if separator:
+            if value:
+                resolved.append(f"{name}={resolver(value, config_path)}")
+            else:
+                resolved.append(flag)
+            index += 1
+            continue
+        if index + 1 >= len(flags) or flags[index + 1].startswith("-"):
+            resolved.append(flag)
+            index += 1
+            continue
+        resolved.extend((flag, resolver(flags[index + 1], config_path)))
+        index += 2
+    return tuple(resolved)
+
+
+def default_engine_cwd(binary: str) -> Path | None:
+    """Return the source root for hix2's standard zig-out/bin layout."""
+    if os.path.sep not in binary and (os.path.altsep is None or os.path.altsep not in binary):
+        return None
+    executable = Path(binary).expanduser().resolve()
+    if executable.parent.name == "bin" and executable.parent.parent.name == "zig-out":
+        return executable.parent.parent.parent
+    if (executable.parent / "zig-out").is_dir():
+        return executable.parent
+    return None
+
+
 def read_model_config(path: str | Path, config_id: str | None = None) -> ModelConfig:
     """Read one JSON config without invoking a shell or exposing its flags."""
     config_path = Path(path).expanduser().resolve()
@@ -73,8 +151,8 @@ def read_model_config(path: str | Path, config_id: str | None = None) -> ModelCo
     return ModelConfig(
         config_id or config_path.stem,
         name.strip(),
-        model.strip(),
-        tuple(flags),
+        resolve_model_spec(model.strip(), config_path),
+        resolve_engine_flags(tuple(flags), config_path),
         config_path,
     )
 
@@ -141,6 +219,7 @@ class EngineManager:
         base_url: str,
         api_key: str = "",
         binary: str = "hix2",
+        working_directory: str | Path | None = None,
         model_directory: str | Path | None = None,
         extra_config_paths: tuple[str | Path, ...] = (),
         startup_timeout: float = 300.0,
@@ -157,6 +236,9 @@ class EngineManager:
             self.binary = str(Path(self.binary).expanduser().resolve())
         else:
             self.binary = shutil.which(self.binary) or self.binary
+        self.working_directory = (
+            Path(working_directory).expanduser().resolve() if working_directory is not None else None
+        )
         self.model_directory = (
             Path(model_directory).expanduser().resolve() if model_directory is not None else None
         )
@@ -273,6 +355,7 @@ class EngineManager:
     def _start(self, config: ModelConfig) -> dict[str, Any]:
         host, port = self._engine_address()
         command = [self.binary, "serve", config.model, *config.flags, "--host", host, "--port", str(port)]
+        cwd = self.working_directory or default_engine_cwd(self.binary) or config.path.parent
         log = tempfile.TemporaryFile(prefix="hix2-ui-engine-")
         with self._state_lock:
             self._status = "starting"
@@ -281,7 +364,7 @@ class EngineManager:
         try:
             process = subprocess.Popen(
                 command,
-                cwd=str(config.path.parent),
+                cwd=str(cwd) if cwd is not None else None,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,

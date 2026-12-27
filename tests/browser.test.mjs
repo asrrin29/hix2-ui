@@ -115,8 +115,8 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
   assert.equal(await page.locator(".telemetry-grid").evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length), 5);
   await page.waitForFunction(() => document.querySelector("#metric-decode")?.textContent === "19 tok/s");
   assert.equal(await page.locator("#metric-prefill").innerText(), "30 tok/s");
-  assert.equal(await page.locator("#metric-decode-detail").innerText(), "profile · 1 s");
-  assert.equal(await page.locator("#metric-prefill-detail").innerText(), "profile · 2 s");
+  assert.equal(await page.locator("#metric-decode-detail").innerText(), "profile · tok/s · 1 s");
+  assert.equal(await page.locator("#metric-prefill-detail").innerText(), "profile · tok/s · 2 s");
   assert.equal(await page.locator(".vram-row").count(), 2);
   assert.equal(await page.locator(".vram-row").nth(0).locator(".vram-row-header strong").innerText(), "1 GiB / 8 GiB");
   assert.equal(await page.locator(".vram-row").nth(1).locator(".vram-row-header strong").innerText(), "2 GiB / 8 GiB");
@@ -126,6 +126,8 @@ test("browser renders chat, model metadata, and inference measurements", {skip: 
   assert.equal(await page.locator(".vram-row").nth(0).locator(".vram-part strong").first().innerText(), "Unavailable");
   assert.equal(await page.locator(".vram-row").nth(1).locator(".vram-part").count(), 5);
   assert.equal(await page.locator("#metric-kv").innerText(), "50.0%");
+  assert.equal(await page.locator("#metric-kv-detail").innerText(), "2 / 4 blocks");
+  assert.equal(await page.locator("link[rel=icon]").getAttribute("href"), "favicon.svg");
   assert.equal(await page.locator("#metric-experts").innerText(), "—");
   assert.match(await page.locator("#metric-experts-detail").innerText(), /8 \/ token/);
   await page.locator("#model-select").selectOption("other-model");

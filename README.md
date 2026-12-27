@@ -35,6 +35,10 @@ A model configuration is JSON with a `model` location and optional `name` and `f
 
 The UI appends `--host` and `--port` from `--hix2-url`. Configurations cannot override `--model`, `--host`, or `--port`, because those values belong to the UI connection. Managed mode requires a local HTTP URL such as `http://127.0.0.1:8127/v1`.
 
+Local model paths are resolved relative to the JSON file. Absolute paths remain unchanged, and Hugging Face repository IDs and `hf://` specifications are passed to hix2 unchanged. Relative values for path-valued serve options, including `--hsaco-dir`, `--tokenizer`, `--cache-dir`, `--spill-dir`, and companion-model options, are also resolved relative to the JSON file. Other flags are passed unchanged.
+
+For a standard source build at `.../zig-out/bin/hix2`, the UI starts hix2 from the checkout root so its default `zig-out/hsaco` lookup works. Other binaries retain the JSON file's directory unless `--hix2-cwd DIRECTORY` or `HIX2_CWD` is set. Use that option when a nonstandard installation stores kernels outside the standard layout. For external kernels, an absolute `--hsaco-dir /path/to/hsaco` in the JSON flags is also supported.
+
 Pass one configuration to make it available and start it when the UI launches:
 
 ```bash
@@ -61,7 +65,8 @@ The proxy listens on `127.0.0.1` by default. Use a different host only when the 
 - **Chat** is a second tab with saved conversations and the message composer.
 - **Conversations** are saved in the browser's local storage. They are not sent to a database.
 - **Inference** reads hix2's Prometheus metrics every two seconds. Metrics that hix2 does not export remain unavailable.
-- **Decode and prefill rates** use hix2's profile timings when profiling is enabled. Request timings and metric deltas provide fallbacks.
+- **Decode and prefill rates** use hix2's profile timings when profiling is enabled. Request timings and metric deltas provide fallbacks. Decode shows `tok/s` for token-based measurements and `steps/s` for the scheduler-counter fallback; the detail line identifies the source and unit.
+- **KV cache** remains displayed as used and total blocks while hix2 exports block counts. Byte telemetry can be added when the engine provides it.
 - **Connection** changes the upstream API address without restarting the UI server.
 - **Code blocks** in an answer can be copied, wrapped, downloaded, or previewed when they contain a complete HTML page.
 

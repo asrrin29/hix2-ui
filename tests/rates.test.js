@@ -162,8 +162,8 @@ test("telemetry displays real rates and leaves unsupported fields unavailable", 
   }, {id: "test-model", moe_topk: 8});
   assert.equal(values.decode, "19 tok/s");
   assert.equal(values.prefill, "30 tok/s");
-  assert.equal(values["decode-detail"], "profile · 1 s");
-  assert.equal(values["prefill-detail"], "profile · 2 s");
+  assert.equal(values["decode-detail"], "profile · tok/s · 1 s");
+  assert.equal(values["prefill-detail"], "profile · tok/s · 2 s");
   assert.equal(values.vram, "1 GiB / 8 GiB");
   assert.equal(values.kv, "50.0%");
   assert.equal(values.experts, "—");
@@ -201,7 +201,7 @@ test("telemetry labels counter decode as steps and does not invent expert counts
     profile: {memory: {live: {vram_weights_bytes: 1024, disk_spill_bytes: 512}}},
   }, null);
   assert.equal(values.decode, "5 steps/s");
-  assert.match(values["decode-detail"], /counter estimate/);
+  assert.equal(values["decode-detail"], "scheduler counter · steps/s · 2 s");
   assert.equal(values.experts, "—");
   assert.equal(values.weights, "VRAM + host");
 });

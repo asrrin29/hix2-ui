@@ -423,6 +423,12 @@ def main() -> None:
     parser.add_argument("--start-model", metavar="ID", help="Start this model configuration when the UI starts.")
     parser.add_argument("--hix2-binary", default=os.environ.get("HIX2_BINARY", "hix2"))
     parser.add_argument(
+        "--hix2-cwd",
+        default=os.environ.get("HIX2_CWD"),
+        metavar="DIRECTORY",
+        help="Working directory for hix2; defaults to its source root when using zig-out/bin/hix2.",
+    )
+    parser.add_argument(
         "--model-directory",
         default=os.environ.get("HIX2_MODEL_DIRECTORY"),
         help="Optional directory scanned for model JSON files.",
@@ -438,6 +444,7 @@ def main() -> None:
         base_url,
         args.api_key,
         binary=args.hix2_binary,
+        working_directory=args.hix2_cwd,
         model_directory=args.model_directory,
         extra_config_paths=tuple(args.model_config),
         startup_timeout=args.startup_timeout,

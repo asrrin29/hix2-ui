@@ -154,10 +154,10 @@ function InferenceMonitor({telemetry}) {
       ${[
         ["active", "Active", "requests running"],
         ["waiting", "Waiting", "requests queued"],
-        ["decode", "Decode", "tok/s"],
+        ["decode", "Decode", "tok/s or steps/s"],
         ["prefill", "Prefill", "tok/s"],
         ["vram", "VRAM total", "all GPUs"],
-        ["kv", "KV cache", "used blocks"],
+        ["kv", "KV cache", "used / total blocks"],
         ["experts", "Experts in VRAM", "not exported"],
         ["weights", "Weights", "placement"],
         ["moe", "MoE in VRAM", "offload"],

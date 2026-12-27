@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine import EngineError, EngineManager, discover_model_configs, read_model_config
+from engine import EngineError, EngineManager, default_engine_cwd, discover_model_configs, read_model_config
 
 
 FAKE_ENGINE = r"""import json
@@ -25,6 +25,10 @@ time.sleep(float(os.environ.get("FAKE_ENGINE_DELAY", "0")))
 with open(os.environ["FAKE_ENGINE_LOG"], "a", encoding="utf-8") as stream:
     stream.write(json.dumps(sys.argv[1:]) + "\n")
     stream.flush()
+cwd_log = os.environ.get("FAKE_ENGINE_CWD_LOG")
+if cwd_log:
+    with open(cwd_log, "w", encoding="utf-8") as stream:
+        stream.write(os.getcwd())
 if os.environ.get("FAKE_ENGINE_FAIL") == "1":
     print("engine failed", flush=True)
     raise SystemExit(7)
@@ -59,8 +63,78 @@ class ModelConfigTests(unittest.TestCase):
 
         self.assertEqual(list(configs), ["first", "second"])
         self.assertEqual(configs["first"].flags, ("--gpus", "0"))
+        self.assertEqual(configs["second"].model, "org/second")
         self.assertEqual(len(errors), 3)
         self.assertEqual({Path(item["file"]).name for item in errors}, {"invalid.json", "malformed.json", "binary.json"})
+
+    def test_resolves_local_model_paths_relative_to_config(self) -> None:
+        relative = self.write("relative.json", {"model": "./weights/model"})
+        parent = self.write("parent.json", {"model": "../weights/model.hix2pack"})
+        repository = self.write("repository.json", {"model": "org/model@revision"})
+        explicit_hf = self.write("explicit-hf.json", {"model": "hf://org/model@revision"})
+        existing = self.directory / "existing-model"
+        existing.mkdir()
+        bare = self.write("bare.json", {"model": "existing-model"})
+
+        self.assertEqual(read_model_config(relative).model, str((self.directory / "weights/model").resolve()))
+        self.assertEqual(read_model_config(parent).model, str((self.directory.parent / "weights/model.hix2pack").resolve()))
+        self.assertEqual(read_model_config(repository).model, "org/model@revision")
+        self.assertEqual(read_model_config(explicit_hf).model, "hf://org/model@revision")
+        self.assertEqual(read_model_config(bare).model, str(existing.resolve()))
+
+    def test_resolves_relative_engine_path_flags_without_changing_other_flags(self) -> None:
+        config = self.write("flags.json", {
+            "model": "org/model",
+            "flags": [
+                "--gpus", "0,1",
+                "--tokenizer", "assets/tokenizer.json",
+                "--hsaco-dir=/kernels",
+                "--hsaco-dir", "kernels",
+                "--spill-dir=spill",
+                "--cache-dir", "cache",
+                "--moe-ssd-cache", "ssd",
+                "--tune-cache-dir=tune",
+                "--mtp-model", "draft/model.hix2pack",
+                "--dflash2-model=./draft/model",
+                "--solospec-adapter", "adapter",
+                "--spotlight-head", "head.safetensors",
+                "--steer-file=steering.gguf",
+                "--offline",
+            ],
+        })
+        actual = read_model_config(config).flags
+        expected = (
+            "--gpus", "0,1",
+            "--tokenizer", str(self.directory / "assets/tokenizer.json"),
+            "--hsaco-dir=/kernels",
+            "--hsaco-dir", str(self.directory / "kernels"),
+            "--spill-dir=" + str(self.directory / "spill"),
+            "--cache-dir", str(self.directory / "cache"),
+            "--moe-ssd-cache", str(self.directory / "ssd"),
+            "--tune-cache-dir=" + str(self.directory / "tune"),
+            "--mtp-model", str(self.directory / "draft/model.hix2pack"),
+            "--dflash2-model=" + str(self.directory / "draft/model"),
+            "--solospec-adapter", str(self.directory / "adapter"),
+            "--spotlight-head", str(self.directory / "head.safetensors"),
+            "--steer-file=" + str(self.directory / "steering.gguf"),
+            "--offline",
+        )
+        self.assertEqual(actual, expected)
+
+    def test_detects_hix2_source_root_from_standard_binary_layout(self) -> None:
+        checkout = self.directory / "checkout"
+        source_binary = checkout / "zig-out/bin/hix2"
+        source_binary.parent.mkdir(parents=True)
+        source_binary.touch()
+        (checkout / "zig-out/hsaco").mkdir()
+
+        self.assertEqual(default_engine_cwd(str(source_binary)), checkout)
+        installed = self.directory / "installed/hix2"
+        installed.parent.mkdir()
+        installed.touch()
+        (installed.parent / "zig-out").mkdir()
+        self.assertEqual(default_engine_cwd(str(installed)), installed.parent)
+        self.assertIsNone(default_engine_cwd("hix2"))
 
     def test_startup_config_can_be_outside_model_directory(self) -> None:
         startup = self.write("startup.json", {"model": "/models/startup"})
@@ -93,11 +167,14 @@ class EngineManagerTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
         self.arguments = self.directory / "arguments.jsonl"
+        self.working_directories = self.directory / "working-directory.txt"
         self.binary = self.directory / "hix2"
         self.binary.write_text(f"#!{sys.executable}\n{FAKE_ENGINE}", encoding="utf-8")
         self.binary.chmod(0o755)
         self.environment = mock.patch.dict(os.environ, {
-            "FAKE_ENGINE_LOG": str(self.arguments), "FAKE_ENGINE_DELAY": "0.1"
+            "FAKE_ENGINE_LOG": str(self.arguments),
+            "FAKE_ENGINE_CWD_LOG": str(self.working_directories),
+            "FAKE_ENGINE_DELAY": "0.1",
         })
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -144,6 +221,32 @@ class EngineManagerTests(unittest.TestCase):
             "serve", "/models/test", "--gpus", "0", "--kv-cache", "int8",
             "--host", "127.0.0.1", "--port", "8127",
         ])
+
+    def test_launch_uses_source_root_and_explicit_working_directory(self) -> None:
+        checkout = self.directory / "checkout"
+        source_binary = checkout / "zig-out/bin/hix2"
+        source_binary.parent.mkdir(parents=True)
+        source_binary.write_text(f"#!{sys.executable}\n{FAKE_ENGINE}", encoding="utf-8")
+        source_binary.chmod(0o755)
+        manager = self.manager(binary=str(source_binary))
+        manager.load("test-model")
+        self.wait_for(lambda: self.working_directories.exists())
+        self.assertEqual(Path(self.working_directories.read_text(encoding="utf-8")), checkout)
+        manager.unload()
+
+        override = self.directory / "override"
+        override.mkdir()
+        manager = self.manager(working_directory=override)
+        manager.load("test-model")
+        self.wait_for(lambda: self.working_directories.read_text(encoding="utf-8") == str(override))
+        self.assertEqual(Path(self.working_directories.read_text(encoding="utf-8")), override)
+        manager.unload()
+
+        manager = self.manager()
+        manager.load("test-model")
+        self.wait_for(lambda: self.working_directories.read_text(encoding="utf-8") == str(self.directory))
+        self.assertEqual(Path(self.working_directories.read_text(encoding="utf-8")), self.directory)
+        manager.unload()
 
     def test_load_replaces_a_different_running_model(self) -> None:
         (self.directory / "second.json").write_text(json.dumps({"model": "/models/test", "flags": []}), encoding="utf-8")
@@ -210,13 +313,19 @@ class EngineManagerTests(unittest.TestCase):
         manager = mock.MagicMock()
         manager.load.return_value = {"active": "startup"}
         with (
-            mock.patch.object(sys, "argv", ["hix2_proxy.py", "--model-config", str(config)]),
-            mock.patch.object(hix2_proxy, "EngineManager", return_value=manager),
+            mock.patch.object(sys, "argv", [
+                "hix2_proxy.py", "--model-config", str(config),
+                "--hix2-binary", "/opt/hix2/bin/hix2",
+                "--hix2-cwd", "/opt/hix2",
+            ]),
+            mock.patch.object(hix2_proxy, "EngineManager", return_value=manager) as constructor,
             mock.patch.object(hix2_proxy, "make_server", return_value=server),
             mock.patch.object(hix2_proxy.signal, "signal"),
         ):
             hix2_proxy.main()
         manager.load.assert_called_once_with("startup")
+        self.assertEqual(constructor.call_args.kwargs["binary"], "/opt/hix2/bin/hix2")
+        self.assertEqual(constructor.call_args.kwargs["working_directory"], "/opt/hix2")
         manager.close.assert_called_once_with()
         server.server_close.assert_called_once_with()
 

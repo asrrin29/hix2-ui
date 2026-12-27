@@ -345,3 +345,99 @@
      M .agent/STATE.md
      M .agent/TODO.md
      M .agent/TODO.md.seq
+
+## 2026-12-27T00:59:45Z
+
+- action: Traced FileNotFound to cwd-dependent hix2 kernel lookup after Mistral5 pager initialization
+- next: Implement source-root cwd and JSON-relative local model resolution
+     M .agent/LOG.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+
+## 2026-12-27T01:28:59Z
+
+- action: closed T21: Source trace identifies cwd-dependent Mistral5 .hsaco loading after the pager message; exact missing filename remains unverified without the real binary
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/test_engine.py
+
+## 2026-12-27T01:28:59Z
+
+- action: closed T22: Implemented source-root cwd, JSON-relative model/path flags, --hix2-cwd, and regression tests; 29 Python tests passed
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/test_engine.py
+
+## 2026-12-27T01:44:18Z
+
+- action: Validate launch fix compatibility and tests
+- next: Publish the validated launch fix and test with the real hix2 installation
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/test_engine.py
+
+## 2026-12-27T01:46:47Z
+
+- action: Candidate launch fix validated locally; awaiting real installation details
+- next: Confirm the missing hix2 file using the user JSON, binary path, version, build flags, and full stderr
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/test_engine.py
+
+## 2026-12-27T01:54:30Z
+
+- action: User supplied Mistral5 JSON and standard zig-out/bin/hix2 launch command
+- next: Verify kernel, model, and steering files on the host where /home/asrrin29 and /mnt/storage exist; obtain embed-hsaco and gpu-arch build details if the error persists
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/test_engine.py
+
+## 2026-12-27T03:00:05Z
+
+- action: closed T23: All 29 Python, 20 JavaScript, and 1 Chromium test passed; ready for manual publication test
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/browser.test.mjs
+
+## 2026-12-27T03:01:36Z
+
+- action: Prepared validated launch, telemetry, favicon, tests, and documentation for GitHub publication
+- next: Commit and push to GitHub main, then pull and restart on the installation host for manual testing
+     M .agent/LOG.md
+     M .agent/STATE.md
+     M .agent/TODO.md
+     M .agent/TODO.md.seq
+     M README.md
+     M engine.py
+     M hix2_proxy.py
+     M tests/browser.test.mjs

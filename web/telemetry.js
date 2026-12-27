@@ -137,15 +137,15 @@ function formatPercent(value) {
   return rate === null ? "—" : `${formatNumber(rate * 100, 1, 1)}%`;
 }
 
-function sourceDetail(source, window) {
+function sourceDetail(source, window, unit) {
   if (!source) return "no measurement";
   const labels = {
     profile: "profile",
     request: "request estimate",
-    "counter steps": "counter estimate",
+    "counter steps": "scheduler counter",
     "counter tokens": "counter estimate",
   };
-  return `${labels[source] || source} · ${formatNumber(window, 1)} s`;
+  return `${labels[source] || source} · ${unit} · ${formatNumber(window, 1)} s`;
 }
 
 function weightsLocation(profile, live) {
@@ -200,8 +200,9 @@ export function deriveTelemetry(telemetry, model) {
   const weights = weightsLocation(profile, live);
   const decodeWindow = numberOrNull(rates.decode_window_s);
   const prefillWindow = numberOrNull(rates.prefill_window_s);
-  const decodeDetail = sourceDetail(rates.decode_source, decodeWindow);
-  const prefillDetail = sourceDetail(rates.prefill_source, prefillWindow);
+  const decodeUnit = rates.decode_source === "counter steps" ? "steps/s" : "tok/s";
+  const decodeDetail = sourceDetail(rates.decode_source, decodeWindow, decodeUnit);
+  const prefillDetail = sourceDetail(rates.prefill_source, prefillWindow, "tok/s");
   const specSteps = numberOrNull(metrics.hix2_spec_steps_total);
   const tokensStep = specSteps > 0 ? numberOrNull(metrics.hix2_spec_tokens_per_step) : null;
   const moeHits = numberOrNull(metrics.hix2_moe_offload_hits_total);
@@ -214,7 +215,7 @@ export function deriveTelemetry(telemetry, model) {
   return {
     active: formatNumber(numberOrNull(metrics.hix2_requests_active)),
     waiting: formatNumber(numberOrNull(metrics.hix2_requests_waiting)),
-    decode: formatRate(rates.decode_tok_s, rates.decode_source === "counter steps" ? "steps/s" : "tok/s"),
+    decode: formatRate(rates.decode_tok_s, decodeUnit),
     prefill: formatRate(rates.prefill_tok_s),
     vram: formatMemory(vramUsed, vramTotal),
     kv: formatPercent(kvPercent),

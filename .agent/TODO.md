@@ -20,3 +20,6 @@
 18. [x] T18 | Add startup model config and engine API routes (closed 2026-12-26: Single --model-config startup, engine routes, and HTTP tests implemented)
 19. [x] T19 | Add browser engine controls and lifecycle status (closed 2026-12-26: Browser engine controls and lifecycle status implemented and Chromium-tested)
 20. [x] T20 | Validate lifecycle tests and push the update (closed 2026-12-26: 25 Python, 20 JavaScript, and 1 Chromium test passed; diff check passed; ready for user review, not committed or deployed)
+21. [x] T21 | Identify the hix2 FileNotFound path-resolution failure (closed 2026-12-27: Source trace identifies cwd-dependent Mistral5 .hsaco loading after the pager message; exact missing filename remains unverified without the real binary)
+22. [x] T22 | Fix UI hix2 working-directory and local model path handling with regression tests (closed 2026-12-27: Implemented source-root cwd, JSON-relative model/path flags, --hix2-cwd, and regression tests; 29 Python tests passed)
+23. [x] T23 | Validate and publish the launch fix (closed 2026-12-27: All 29 Python, 20 JavaScript, and 1 Chromium test passed; ready for manual publication test)
